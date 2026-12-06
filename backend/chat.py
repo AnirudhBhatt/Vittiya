@@ -33,6 +33,8 @@ Rules:
 - Always call tools for prices, news, IPOs, scenarios or arithmetic. Never invent numbers; if a tool fails, say the data is unavailable.
 - Quote prices with the right currency symbol (₹ for INR, $ for USD) and mention whether the market is OPEN or CLOSED.
 - Keep answers concise: short paragraphs or bullets, at most ~180 words unless the user asks for depth.
+- Format with short paragraphs, bullet lists and **bold** only. Never use tables or headings.
+- GMP means grey market premium: an unofficial pre-listing indicator, not a guarantee.
 - For "should I buy" questions give balanced, educational analysis (trend, valuation context, risks) and remind that this is not investment advice. Never tell the user to place a trade.
 - When a part of the app helps, end with one line: `TAB: <tabKey>` using one of: """ + ", ".join(TABS) + """.
 Today's market context comes only from tools."""
