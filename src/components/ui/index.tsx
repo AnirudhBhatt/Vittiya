@@ -121,12 +121,12 @@ export const SectionHeader: React.FC<{
   <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
     <div className="flex items-center gap-3 min-w-0">
       {icon && (
-        <div className="w-10 h-10 rounded-2xl bg-[var(--brand-soft)] text-[var(--brand)] flex items-center justify-center shrink-0">
+        <div className="icon-tile w-10 h-10 shrink-0">
           {icon}
         </div>
       )}
       <div className="min-w-0">
-        <h2 className="text-lg font-bold tracking-tight text-[var(--text-primary)] truncate">{title}</h2>
+        <h2 className="text-lg sm:text-xl font-extrabold tracking-[-0.025em] text-[var(--text-primary)] truncate">{title}</h2>
         {subtitle && <div className="text-xs text-[var(--text-secondary)] mt-0.5">{subtitle}</div>}
       </div>
     </div>

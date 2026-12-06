@@ -319,6 +319,32 @@ export interface StressResult {
   method: string;
 }
 
+export interface HeatmapStock {
+  symbol: string;
+  name: string;
+  sector: string;
+  price: number;
+  change_pct: number;
+  value_traded: number;
+  sparkline: number[];
+}
+
+export interface StockHeatmap {
+  index: string;
+  index_name: string;
+  indices: { key: string; name: string }[];
+  items: HeatmapStock[];
+  sectors: { sector: string; count: number; advancers: number; decliners: number; change_pct: number }[];
+  advancers: number;
+  decliners: number;
+  unchanged: number;
+  market_state: MarketState;
+  session_date: string | null;
+  as_of: number;
+  size_basis: string;
+  source: string;
+}
+
 export interface PaperReview {
   as_of: string;
   score: number;
@@ -428,6 +454,7 @@ export const api = {
       countries: Record<string, { symbol: string; price: number; change_pct: number; change_pct_str: string; market_state: MarketState }>;
       as_of: number;
     }>('/api/heatmap'),
+  stockHeatmap: (index: string) => get<StockHeatmap>(`/api/heatmap/stocks?index=${encodeURIComponent(index)}`),
   news: (category = 'ALL', scope = 'ALL', limit = 60) =>
     get<NewsFeed>(`/api/news?category=${encodeURIComponent(category)}&scope=${encodeURIComponent(scope)}&limit=${limit}`),
   newsSearch: (q: string, limit = 12) =>

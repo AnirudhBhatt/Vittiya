@@ -172,7 +172,7 @@ export function App() {
     [news.data, sourceFilter]
   );
 
-  const showSidebar = activeTab !== 'chat' && activeTab !== 'news' && activeTab !== 'history' && activeTab !== 'paper';
+  const showSidebar = activeTab !== 'chat' && activeTab !== 'news' && activeTab !== 'history' && activeTab !== 'paper' && activeTab !== 'heatmap';
 
   return (
     <div className="min-h-screen bg-[var(--bg-primary)] text-[var(--text-primary)] flex flex-col selection:bg-[var(--brand)] selection:text-[#04110D]">

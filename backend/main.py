@@ -15,6 +15,7 @@ from fastapi.middleware.gzip import GZipMiddleware
 from pydantic import BaseModel, Field
 
 import causal
+import heatmap as stock_heatmap
 import chat as assistant
 import ipo
 import market
@@ -48,6 +49,7 @@ app.add_middleware(GZipMiddleware, minimum_size=1024)
 _CDN_TTL = [
     ("/api/ipos", 21600),
     ("/api/universe", 600),
+    ("/api/heatmap/stocks", 45),
     ("/api/news", 120),
     ("/api/causal/live", 120),
     ("/api/search", 600),
@@ -225,6 +227,12 @@ async def heatmap():
             out[cc] = {"symbol": sym, "price": q["price"], "change_pct": q["change_pct"],
                        "change_pct_str": q["change_pct_str"], "market_state": q["market_state"], "stale": q.get("stale")}
     return {"countries": out, "as_of": data["as_of"]}
+
+
+@app.get("/api/heatmap/stocks")
+async def heatmap_stocks(index: str = "nifty50"):
+    """Index constituents grouped by sector with live moves, for the stock heatmap."""
+    return await _safe(stock_heatmap.stocks(index), "Stock heatmap")
 
 
 # ---------------------------------------------------------------------------

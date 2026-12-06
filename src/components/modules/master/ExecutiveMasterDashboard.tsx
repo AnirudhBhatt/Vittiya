@@ -1,5 +1,6 @@
 import React from 'react';
-import { BarChart2, ChevronRight, Flame, Globe, Network, Newspaper, Rocket, Sparkles } from 'lucide-react';
+import { BarChart2, ChevronRight, Flame, Globe, LayoutGrid, Network, Newspaper, Rocket, Sparkles } from 'lucide-react';
+import { Treemap } from '../risk/StockHeatmap';
 import { api, type NewsArticle } from '../../../services/api';
 import { useApi } from '../../../hooks/useApi';
 import { formatNumber, formatPrice, timeAgo } from '../../../lib/format';
@@ -39,6 +40,7 @@ export const ExecutiveMasterDashboard: React.FC<Props> = ({ onNavigateTab, onSel
   const commodities = useApi(() => api.commodities(), [], 120000);
   const ipos = useApi(() => api.ipos(), []);
   const scenarios = useApi(() => api.liveScenarios(), [], 300000);
+  const heat = useApi(() => api.stockHeatmap('nifty50'), [], 60000);
 
   const o = overview.data;
   const nifty = o?.indices.find((i) => i.label === 'NIFTY 50');
@@ -48,14 +50,13 @@ export const ExecutiveMasterDashboard: React.FC<Props> = ({ onNavigateTab, onSel
 
   return (
     <div className="space-y-6 fade-up">
-      <section className="groww-card p-6 relative overflow-hidden">
-        <div className="absolute -right-24 -top-24 w-72 h-72 rounded-full bg-[var(--brand)] opacity-[0.08] blur-3xl" />
+      <section className="page-hero">
         <div className="relative flex flex-col lg:flex-row lg:items-center justify-between gap-6">
           <div className="space-y-2 max-w-2xl">
-            <div className="flex items-center gap-2 text-brand text-xs font-bold uppercase tracking-wider">
-              <Sparkles className="w-4 h-4" /> Market intelligence terminal
+            <div className="eyebrow">
+              <Sparkles className="w-3.5 h-3.5" /> Market intelligence terminal
             </div>
-            <h1 className="text-2xl sm:text-3xl font-bold tracking-tight">
+            <h1 className="text-2xl sm:text-[2.1rem] leading-tight font-extrabold tracking-[-0.03em]">
               {nifty ? (
                 <>
                   Nifty 50 at <span className="font-mono">{formatNumber(nifty.price)}</span>{' '}
@@ -113,6 +114,26 @@ export const ExecutiveMasterDashboard: React.FC<Props> = ({ onNavigateTab, onSel
           )
         )}
       </div>
+
+      <section className="groww-card p-4 sm:p-5 space-y-3">
+        <div className="flex items-center justify-between gap-3">
+          <div className="flex items-center gap-2">
+            <LayoutGrid className="w-4 h-4 text-brand" />
+            <h3 className="font-bold text-sm">Nifty 50 heatmap</h3>
+            <span className="text-[11px] text-[var(--text-muted)] hidden sm:inline">Sized by value traded, coloured by today’s move</span>
+          </div>
+          <button onClick={() => onNavigateTab('heatmap')} className="btn-ghost text-xs flex items-center gap-1">
+            Full heatmap <ChevronRight className="w-3.5 h-3.5" />
+          </button>
+        </div>
+        <div className="rounded-xl overflow-hidden">
+          {heat.data ? (
+            <Treemap data={heat.data} size="value" focus={null} onFocus={() => onNavigateTab('heatmap')} onSelect={onSelectStock} fixedHeight={320} />
+          ) : (
+            <Skeleton className="h-[320px] w-full" />
+          )}
+        </div>
+      </section>
 
       <div className="grid md:grid-cols-2 2xl:grid-cols-3 gap-6">
         <Panel

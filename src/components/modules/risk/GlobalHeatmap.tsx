@@ -1,11 +1,14 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import { MapContainer, Marker, Polyline, Popup, TileLayer, Tooltip } from 'react-leaflet';
 import L from 'leaflet';
-import { ExternalLink, Globe, LineChart } from 'lucide-react';
+import { ExternalLink, Flame, LineChart } from 'lucide-react';
 import { api } from '../../../services/api';
 import { useApi } from '../../../hooks/useApi';
 import { formatNumber, timeAgo } from '../../../lib/format';
-import { Change, ErrorState, SectionHeader, Segmented, SkeletonRows } from '../../ui';
+import { Change, ErrorState, Segmented, SkeletonRows } from '../../ui';
+import { useLightTheme } from '../../../hooks/useLightTheme';
+import { heatColor } from '../../../lib/treemap';
+import { StockHeatmap } from './StockHeatmap';
 
 interface Props {
   onSelectSymbol: (symbol: string) => void;
@@ -54,45 +57,32 @@ const TRADE_LANES: { id: string; from: [number, number]; to: [number, number]; l
   { id: 'it', from: [12.9, 77.6], to: [40.7, -74], label: 'IT services exports: India → US' }
 ];
 
-const tone = (pct?: number) => {
-  if (pct == null) return '#64748b';
-  if (pct >= 1) return '#00b386';
-  if (pct >= 0) return '#34d399';
-  if (pct > -1) return '#f87171';
-  return '#dc2626';
-};
+const REGIONS: { name: string; codes: string[] }[] = [
+  { name: 'Asia Pacific', codes: ['IN', 'JP', 'CN', 'HK', 'KR', 'TW', 'SG', 'AU', 'ID'] },
+  { name: 'Americas', codes: ['US', 'CA', 'BR', 'MX'] },
+  { name: 'Europe, Middle East & Africa', codes: ['GB', 'DE', 'FR', 'SA', 'IL', 'ZA'] }
+];
 
 const icon = (color: string, label: string) =>
   L.divIcon({
     className: 'vt-marker',
     html: `<div style="display:flex;flex-direction:column;align-items:center">
-      <span style="width:14px;height:14px;border-radius:50%;background:${color};border:2px solid rgba(255,255,255,.85);box-shadow:0 0 10px ${color}"></span>
+      <span style="width:14px;height:14px;border-radius:50%;background:${color};border:2px solid rgba(255,255,255,.9);box-shadow:0 0 0 4px ${color}33,0 0 14px ${color}"></span>
       <span style="margin-top:2px;padding:1px 6px;border-radius:999px;background:rgba(10,14,26,.85);color:#fff;font:700 10px/1.4 ui-monospace,monospace;white-space:nowrap">${label}</span>
     </div>`,
     iconSize: [70, 34],
     iconAnchor: [35, 8]
   });
 
-/** Follows the app theme class on <html> so the basemap matches light/dark mode. */
-function useLightTheme() {
-  const read = () => document.documentElement.classList.contains('light-theme');
-  const [light, setLight] = useState(read);
-  useEffect(() => {
-    const obs = new MutationObserver(() => setLight(read()));
-    obs.observe(document.documentElement, { attributes: true, attributeFilter: ['class'] });
-    return () => obs.disconnect();
-  }, []);
-  return light;
-}
-
 const FILTERS = ['All', 'Gaining', 'Falling'] as const;
 
-export const GlobalHeatmap: React.FC<Props> = ({ onSelectSymbol }) => {
+const WorldMarkets: React.FC<Props> = ({ onSelectSymbol }) => {
   const map = useApi(() => api.heatmap(), [], 120000);
   const [code, setCode] = useState('IN');
   const [filter, setFilter] = useState<(typeof FILTERS)[number]>('All');
   const [lanes, setLanes] = useState(true);
   const light = useLightTheme();
+  const tone = (pct?: number) => (pct == null ? '#64748b' : heatColor(pct, light));
   const country = COUNTRIES.find((c) => c.code === code)!;
   const live = useMemo(() => map.data?.countries ?? {}, [map.data]);
   const q = live[code];
@@ -109,36 +99,49 @@ export const GlobalHeatmap: React.FC<Props> = ({ onSelectSymbol }) => {
     [live, filter]
   );
 
-  const ranked = useMemo(
-    () => COUNTRIES.filter((c) => live[c.code]).sort((a, b) => live[b.code].change_pct - live[a.code].change_pct),
-    [live]
-  );
-
   return (
     <div className="space-y-5 fade-up">
-      <div className="groww-card p-5 sm:p-6 space-y-4">
-        <SectionHeader
-          icon={<Globe className="w-5 h-5" />}
-          title="Global Markets Map"
-          subtitle="Benchmark index moves by country, coloured by today’s change, with each market’s links to Indian sectors"
-        />
-        <div className="flex flex-wrap items-center gap-3">
-          <Segmented options={FILTERS} value={filter} onChange={setFilter} />
-          <label className="flex items-center gap-2 text-xs text-[var(--text-secondary)] cursor-pointer">
-            <input type="checkbox" checked={lanes} onChange={(e) => setLanes(e.target.checked)} /> Show trade lanes
-          </label>
-          <div className="flex items-center gap-2 text-[10px] text-[var(--text-muted)] ml-auto">
-            {[['≤ −1%', '#dc2626'], ['< 0%', '#f87171'], ['≥ 0%', '#34d399'], ['≥ 1%', '#00b386']].map(([l, c]) => (
-              <span key={l} className="flex items-center gap-1"><span className="w-2.5 h-2.5 rounded-full" style={{ background: c }} />{l}</span>
-            ))}
-          </div>
+      <div className="flex flex-wrap items-center gap-3">
+        <Segmented options={FILTERS} value={filter} onChange={setFilter} />
+        <label className="flex items-center gap-2 text-xs text-[var(--text-secondary)] cursor-pointer">
+          <input type="checkbox" className="accent-[var(--brand)]" checked={lanes} onChange={(e) => setLanes(e.target.checked)} /> Trade lanes
+        </label>
+        <div className="ml-auto flex overflow-hidden rounded-md text-[10px] font-semibold">
+          {[-3, -1.5, 0, 1.5, 3].map((v) => (
+            <span key={v} className="w-10 h-5 flex items-center justify-center text-white/90" style={{ background: heatColor(v, light) }}>{v > 0 ? `+${v}` : v}%</span>
+          ))}
         </div>
+      </div>
+
+      <div className="grid md:grid-cols-3 gap-3">
+        {REGIONS.map((r) => (
+          <div key={r.name} className="groww-card p-3 space-y-2">
+            <div className="text-[10px] font-bold uppercase tracking-[0.08em] text-[var(--text-secondary)] px-1">{r.name}</div>
+            <div className="grid grid-cols-3 gap-1.5">
+              {r.codes.map((cc) => {
+                const c = COUNTRIES.find((x) => x.code === cc)!;
+                const lq = live[cc];
+                return (
+                  <button
+                    key={cc}
+                    onClick={() => setCode(cc)}
+                    className={`heat-tile rounded-lg p-2 text-left min-h-[62px] flex flex-col justify-between ${code === cc ? 'ring-2 ring-white/80' : ''}`}
+                    style={{ background: tone(lq?.change_pct) }}
+                  >
+                    <span className="text-[10px] font-semibold text-white/80 truncate">{c.index}</span>
+                    <span className="text-sm font-bold text-white tabular-nums">{lq ? lq.change_pct_str : '—'}</span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        ))}
       </div>
 
       {map.error && !map.data && <ErrorState message={`Global index data unavailable: ${map.error}`} onRetry={map.reload} />}
 
       <div className="grid lg:grid-cols-3 gap-5">
-        <div className="lg:col-span-2 groww-card overflow-hidden h-[460px] sm:h-[540px] relative z-0">
+        <div className="lg:col-span-2 groww-card overflow-hidden h-[420px] sm:h-[520px] relative z-0">
           <MapContainer center={[22, 60]} zoom={2} minZoom={2} worldCopyJump className="h-full w-full">
             <TileLayer
               key={light ? 'light' : 'dark'}
@@ -220,23 +223,40 @@ export const GlobalHeatmap: React.FC<Props> = ({ onSelectSymbol }) => {
         </div>
       </div>
 
-      <div className="groww-card p-5 space-y-3">
-        <h3 className="font-bold text-sm">Today’s ranking</h3>
-        {!map.data ? <SkeletonRows rows={2} className="h-8" /> : (
-          <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-2">
-            {ranked.map((c) => (
-              <button
-                key={c.code}
-                onClick={() => setCode(c.code)}
-                className={`card-inner p-2.5 text-left ${c.code === code ? 'border-[var(--brand)]' : ''}`}
-              >
-                <div className="text-[11px] font-semibold truncate">{c.name}</div>
-                <Change value={live[c.code].change_pct} text={live[c.code].change_pct_str} icon={false} className="text-xs" />
-              </button>
-            ))}
+    </div>
+  );
+};
+
+const VIEWS = ['stocks', 'world'] as const;
+
+export const GlobalHeatmap: React.FC<Props> = ({ onSelectSymbol }) => {
+  const [view, setView] = useState<(typeof VIEWS)[number]>(() =>
+    new URLSearchParams(window.location.search).get('view') === 'world' ? 'world' : 'stocks'
+  );
+  return (
+    <div className="space-y-5 fade-up">
+      <div className="page-hero">
+        <div className="flex flex-col md:flex-row md:items-end justify-between gap-4">
+          <div className="space-y-1.5">
+            <div className="eyebrow">
+              <Flame className="w-3.5 h-3.5" /> Market heatmap
+            </div>
+            <h1 className="page-title">{view === 'stocks' ? 'Where the money moved today' : 'Global markets at a glance'}</h1>
+            <p className="text-sm text-[var(--text-secondary)] max-w-2xl">
+              {view === 'stocks'
+                ? 'Every index member grouped by sector and coloured by today’s live move. Bigger tiles saw more money change hands.'
+                : 'Benchmark indices by country, coloured by today’s move, with how each market feeds into Indian sectors.'}
+            </p>
           </div>
-        )}
+          <Segmented
+            options={VIEWS}
+            value={view}
+            onChange={setView}
+            labels={{ stocks: 'Indian stocks', world: 'World markets' }}
+          />
+        </div>
       </div>
+      {view === 'stocks' ? <StockHeatmap onSelectSymbol={onSelectSymbol} /> : <WorldMarkets onSelectSymbol={onSelectSymbol} />}
     </div>
   );
 };
