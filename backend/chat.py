@@ -583,8 +583,12 @@ def provider() -> Optional[Dict[str, Any]]:
     return None
 
 
+VOICE_TOOLS = {"get_quote", "get_news", "market_overview", "screen_stocks", "compare_stocks", "review_paper_trading",
+               "run_causal_simulation", "get_ipos", "search_web", "plan_allocation", "calculate", "get_my_portfolio"}
+
+
 async def _complete(p: Dict[str, Any], messages: List[Dict[str, Any]], use_tools: bool = True,
-                    max_tokens: int = 1600) -> Dict[str, Any]:
+                    max_tokens: int = 1600, voice: bool = False) -> Dict[str, Any]:
     errors: List[str] = []
     models = [p["model"], *p.get("backups", [])]
     if p.get("backups"):
@@ -594,7 +598,8 @@ async def _complete(p: Dict[str, Any], messages: List[Dict[str, Any]], use_tools
     for model in models:
         body: Dict[str, Any] = {"model": model, "messages": messages, "temperature": 0.2, "max_tokens": max_tokens}
         if use_tools:
-            body["tools"] = TOOLS + APP_TOOLS
+            # Voice turns send a smaller toolset: fewer tokens per call, so the free tier's per-minute budget lasts longer.
+            body["tools"] = ([t for t in TOOLS if t["function"]["name"] in VOICE_TOOLS] if voice else TOOLS) + APP_TOOLS
             body["tool_choice"] = "auto"
         r = await market.client().post(f"{p['base']}/chat/completions", json=body,
                                        headers={"Authorization": f"Bearer {p['key']}"}, timeout=25)
@@ -723,7 +728,7 @@ async def chat(messages: List[Dict[str, str]], code: Optional[str] = None, voice
         for _ in range(MAX_STEPS):
             if time.time() - started > TIME_BUDGET:
                 break
-            msg = await _complete(p, convo, max_tokens=500 if voice else 1600)
+            msg = await _complete(p, convo, max_tokens=500 if voice else 1600, voice=voice)
             calls = (msg.get("tool_calls") or [])[:5]
             if not calls:
                 return done(msg)
@@ -737,6 +742,8 @@ async def chat(messages: List[Dict[str, str]], code: Optional[str] = None, voice
         return done(await _complete(p, convo, use_tools=False))
     except Exception as e:
         res = await fallback(history[-1]["content"])
+        if voice:
+            res["reply"] = _voice_summary(res.get("reply") or "")
         res["steps"] = steps
         res["notice"] = f"Language model busy ({str(e)[:80]}); answered from live tools."
         res["actions"] = actions
@@ -746,6 +753,17 @@ async def chat(messages: List[Dict[str, str]], code: Optional[str] = None, voice
 # ---------------------------------------------------------------------------
 # Deterministic fallback (no API key): same live tools, rule-based routing
 # ---------------------------------------------------------------------------
+def _voice_summary(text: str) -> str:
+    """Short spoken version of a fallback answer: first lines only, no links or markdown."""
+    text = text.split("Sources and further reading:")[0]
+    text = re.sub(r"\[([^\]]+)\]\((https?://[^)]+)\)", r"\1", text)
+    text = re.sub(r"\s*\([^)]*(neutral|positive|negative)[^)]*\)", "", text)
+    text = re.sub(r"https?://\S+|[*_`#]", "", text)
+    lines = [ln.strip(" -•").rstrip(":") for ln in text.splitlines() if ln.strip(" -•")]
+    head = "I'm a little busy, so here's the quick version. "
+    return head + ". ".join(lines[:4])[:420]
+
+
 def _money(v: Optional[float], ccy: str = "INR") -> str:
     if v is None or (isinstance(v, float) and math.isnan(v)):
         return "—"
