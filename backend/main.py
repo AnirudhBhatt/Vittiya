@@ -8,7 +8,7 @@ import time
 from collections import defaultdict, deque
 from typing import Any, Dict, List, Optional
 
-from fastapi import FastAPI, HTTPException, Query, Request
+from fastapi import FastAPI, HTTPException, Query, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.gzip import GZipMiddleware
 from pydantic import BaseModel, Field
@@ -18,6 +18,7 @@ import chat as assistant
 import ipo
 import market
 import news
+import store
 from symbols import COMMODITIES, COUNTRY_INDICES, FX_PAIRS, NIFTY50, TICKER_STRIP
 
 app = FastAPI(title="VITTIYA API", version="2.0.0",
@@ -30,10 +31,40 @@ app.add_middleware(
     allow_origins=_origins,
     allow_origin_regex=os.getenv("ALLOWED_ORIGIN_REGEX") or None,
     allow_credentials=False,
-    allow_methods=["GET", "POST"],
+    allow_methods=["GET", "POST", "PUT", "DELETE"],
     allow_headers=["Content-Type"],
 )
 app.add_middleware(GZipMiddleware, minimum_size=1024)
+
+
+# ---------------------------------------------------------------------------
+# Shared CDN caching. On Vercel the edge caches GET responses for a short time,
+# which keeps upstream sources within their rate limits without serving old data.
+# ---------------------------------------------------------------------------
+_CDN_TTL = [
+    ("/api/ipos", 9000),
+    ("/api/news", 120),
+    ("/api/causal/live", 120),
+    ("/api/search", 600),
+    ("/api/candles/", 30),
+    ("/api/stock/", 30),
+]
+_CDN_DEFAULT = 15
+_NO_CDN = ("/api/state/", "/api/history/", "/api/health", "/api/chat", "/api/simulate", "/api/portfolio/")
+
+
+@app.middleware("http")
+async def cdn_cache_headers(request: Request, call_next):
+    response = await call_next(request)
+    path = request.url.path
+    if "cache-control" in response.headers:
+        return response
+    if request.method == "GET" and response.status_code == 200 and not path.startswith(_NO_CDN):
+        ttl = next((t for prefix, t in _CDN_TTL if path.startswith(prefix)), _CDN_DEFAULT)
+        response.headers["Cache-Control"] = f"public, max-age=0, s-maxage={ttl}, stale-while-revalidate={min(ttl, 60)}"
+    else:
+        response.headers.setdefault("Cache-Control", "no-store")
+    return response
 
 
 # ---------------------------------------------------------------------------
@@ -75,6 +106,7 @@ def health():
         "time": int(time.time()),
         "llm": f"{p['name']}:{p['model']}" if p else None,
         "ipo_feed": "live" if os.getenv("IPOGURU_API_KEY") else "snapshot",
+        "state_store": store.backend_name(),
     }
 
 
@@ -205,8 +237,11 @@ async def news_search(q: str = Query(..., min_length=2, max_length=80), limit: i
 # IPOs
 # ---------------------------------------------------------------------------
 @app.get("/api/ipos")
-async def ipos():
-    return await ipo.list_ipos()
+async def ipos(response: Response):
+    data = await ipo.list_ipos()
+    if data.get("source") != "live" or data.get("stale"):
+        response.headers["Cache-Control"] = "no-store"
+    return data
 
 
 # ---------------------------------------------------------------------------
@@ -380,6 +415,89 @@ class ChatRequest(BaseModel):
 async def chat_endpoint(req: ChatRequest, request: Request):
     _limit(request, "chat", 15)
     return await assistant.chat([m.model_dump() for m in req.messages])
+
+
+# ---------------------------------------------------------------------------
+# User state sync (watchlist, holdings, tracked IPOs, SIP plans)
+# ---------------------------------------------------------------------------
+class StateBody(BaseModel):
+    data: Dict[str, Any]
+
+
+def _check_code(code: str) -> str:
+    code = code.lower()
+    if not store.valid_code(code):
+        raise HTTPException(400, "Invalid sync code")
+    return code
+
+
+@app.get("/api/state/{code}")
+async def get_state(code: str, request: Request):
+    _limit(request, "state", 60)
+    try:
+        row = await store.get(_check_code(code))
+    except HTTPException:
+        raise
+    except Exception as e:
+        raise HTTPException(503, f"State store unavailable: {type(e).__name__}")
+    return row or {"data": None, "updated_at": 0}
+
+
+@app.put("/api/state/{code}")
+async def put_state(code: str, body: StateBody, request: Request):
+    _limit(request, "state", 60)
+    try:
+        updated = await store.put(_check_code(code), body.data)
+    except HTTPException:
+        raise
+    except ValueError as e:
+        raise HTTPException(413, str(e))
+    except Exception as e:
+        raise HTTPException(503, f"State store unavailable: {type(e).__name__}")
+    return {"ok": True, "updated_at": updated}
+
+
+class HistoryItem(BaseModel):
+    kind: str = Field(..., max_length=32)
+    title: str = Field(..., min_length=1, max_length=400)
+    detail: Optional[Dict[str, Any]] = None
+
+
+@app.get("/api/history/{code}")
+async def get_history(code: str, request: Request, limit: int = Query(100, ge=1, le=200)):
+    _limit(request, "state", 60)
+    try:
+        return {"items": await store.list_history(_check_code(code), limit)}
+    except HTTPException:
+        raise
+    except Exception as e:
+        raise HTTPException(503, f"History store unavailable: {type(e).__name__}")
+
+
+@app.post("/api/history/{code}")
+async def post_history(code: str, item: HistoryItem, request: Request):
+    _limit(request, "history", 40)
+    try:
+        at = await store.add_history(_check_code(code), item.kind, item.title, item.detail)
+    except HTTPException:
+        raise
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+    except Exception as e:
+        raise HTTPException(503, f"History store unavailable: {type(e).__name__}")
+    return {"ok": True, "at": at}
+
+
+@app.delete("/api/history/{code}")
+async def delete_history(code: str, request: Request):
+    _limit(request, "state", 60)
+    try:
+        await store.clear_history(_check_code(code))
+    except HTTPException:
+        raise
+    except Exception as e:
+        raise HTTPException(503, f"History store unavailable: {type(e).__name__}")
+    return {"ok": True}
 
 
 if __name__ == "__main__":

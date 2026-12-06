@@ -46,6 +46,8 @@ async function request<T>(path: string, init?: RequestInit, timeoutMs = 20000): 
 }
 
 const get = <T>(path: string) => request<T>(path);
+const put = <T>(path: string, body: unknown) => request<T>(path, { method: 'PUT', body: JSON.stringify(body) });
+const del = <T>(path: string) => request<T>(path, { method: 'DELETE' });
 const post = <T>(path: string, body: unknown, timeoutMs?: number) =>
   request<T>(path, { method: 'POST', body: JSON.stringify(body) }, timeoutMs);
 
@@ -226,8 +228,9 @@ export interface IPO {
 
 export interface IPOFeed {
   items: IPO[];
-  source: 'live' | 'snapshot';
+  source: 'live' | 'unavailable';
   as_of?: string;
+  stale?: boolean;
   notice?: string;
   attribution?: { label: string; url: string };
 }
@@ -326,10 +329,17 @@ export interface ChatReply {
   notice?: string;
 }
 
+export interface HistoryEntry {
+  kind: string;
+  title: string;
+  detail?: Record<string, unknown> | null;
+  at: number;
+}
+
 /* ------------------------------------------------------------- endpoints */
 
 export const api = {
-  health: () => get<{ status: string; llm: string | null; ipo_feed: string }>('/api/health'),
+  health: () => get<{ status: string; llm: string | null; ipo_feed: string; state_store: string }>('/api/health'),
   tickerStrip: () =>
     get<{ items: TickerStripItem[]; venues: Record<string, boolean>; stale: boolean; as_of: number }>('/api/ticker-strip'),
   quotes: (symbols: string[]) =>
@@ -358,6 +368,15 @@ export const api = {
   liveScenarios: () => get<{ scenarios: LiveScenario[]; as_of: number }>('/api/causal/live'),
   stress: (holdings: { symbol: string; qty: number; avg_price?: number }[], scenario: string) =>
     post<StressResult>('/api/portfolio/stress', { holdings, scenario }, 45000),
+  getState: (code: string) =>
+    get<{ data: Record<string, unknown> | null; updated_at: number }>(`/api/state/${encodeURIComponent(code)}`),
+  putState: (code: string, data: Record<string, unknown>) =>
+    put<{ ok: boolean; updated_at: number }>(`/api/state/${encodeURIComponent(code)}`, { data }),
+  history: (code: string, limit = 100) =>
+    get<{ items: HistoryEntry[] }>(`/api/history/${encodeURIComponent(code)}?limit=${limit}`),
+  addHistory: (code: string, item: { kind: string; title: string; detail?: Record<string, unknown> }) =>
+    post<{ ok: boolean; at: number }>(`/api/history/${encodeURIComponent(code)}`, item),
+  clearHistory: (code: string) => del<{ ok: boolean }>(`/api/history/${encodeURIComponent(code)}`),
   chat: (messages: { role: 'user' | 'assistant'; content: string }[]) =>
     post<ChatReply>('/api/chat', { messages }, 60000)
 };

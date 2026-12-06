@@ -44,3 +44,4 @@ API_README.md
 ALGORITHMS_README.md
 chrome-data/
 .ruff_cache/
+backend/.data/

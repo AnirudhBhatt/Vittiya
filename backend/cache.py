@@ -1,8 +1,9 @@
-"""Small in-process TTL cache with stale fallback.
+"""Small in-process TTL cache.
 
 Upstream market and news sources rate-limit aggressively, so every outbound
-call goes through this cache. When a refresh fails we keep serving the last
-good value and mark it as stale instead of inventing numbers.
+call goes through this cache. If a refresh fails, the last good value is used
+only while it is younger than `max_stale` seconds and is flagged as delayed;
+after that the request fails and the UI shows the data as unavailable.
 """
 
 from __future__ import annotations
@@ -31,8 +32,9 @@ def put(key: str, value: Any) -> None:
     _store[key] = (time.time(), value)
 
 
-async def cached(key: str, ttl: float, loader: Callable[[], Awaitable[Any]]) -> Tuple[Any, bool]:
-    """Return (value, is_stale). Raises only if nothing was ever loaded."""
+async def cached(key: str, ttl: float, loader: Callable[[], Awaitable[Any]],
+                 max_stale: float = 900) -> Tuple[Any, bool]:
+    """Return (value, is_stale). Raises when no fresh enough value exists."""
     hit = _store.get(key)
     if hit and time.time() - hit[0] < ttl:
         return hit[1], False
@@ -44,7 +46,7 @@ async def cached(key: str, ttl: float, loader: Callable[[], Awaitable[Any]]) -> 
         try:
             value = await loader()
         except Exception:
-            if hit:
+            if hit and time.time() - hit[0] < max(ttl, max_stale):
                 return hit[1], True
             raise
         put(key, value)

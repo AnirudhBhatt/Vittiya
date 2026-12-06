@@ -264,8 +264,10 @@ async def fallback(q: str) -> Dict[str, Any]:
         items = data.get("items", [])[:6]
         lines = [f"- **{i['companyName']}** ({i['category']}, {i['status']}) · {i.get('priceBand') or '—'} · GMP {i.get('gmp') or 'n/a'}"
                  for i in items]
-        src = "live feed" if data.get("source") == "live" else "last snapshot"
-        return {"reply": f"IPOs from the {src}:\n" + ("\n".join(lines) or "No IPOs found."),
+        if data.get("source") != "live":
+            return {"reply": data.get("notice") or "Live IPO data is unavailable right now.",
+                    "tab": "ipos", "tabName": TABS["ipos"], "tools_used": used}
+        return {"reply": "IPOs from the live feed (IPO Guru):\n" + ("\n".join(lines) or "No IPOs found."),
                 "tab": "ipos", "tabName": TABS["ipos"], "tools_used": used}
 
     # 3. Scenario / causal

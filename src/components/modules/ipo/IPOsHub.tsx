@@ -4,6 +4,7 @@ import { api, type IPO } from '../../../services/api';
 import { useApi } from '../../../hooks/useApi';
 import { usePersistentState } from '../../../hooks/usePersistentState';
 import { timeAgo } from '../../../lib/format';
+import { logHistory } from '../../../lib/sync';
 import { EmptyState, ErrorState, SectionHeader, Segmented, SkeletonRows } from '../../ui';
 
 const STATUS_TABS = ['Open', 'Upcoming', 'Closed', 'Listed', 'My applications'] as const;
@@ -53,7 +54,13 @@ export const IPOsHub: React.FC = () => {
   );
   const selected = list.find((i) => i.id === selectedId) ?? list[0] ?? null;
   const isApplied = (id: string) => applied.includes(id);
-  const toggleApplied = (id: string) => setApplied(isApplied(id) ? applied.filter((x) => x !== id) : [...applied, id]);
+  const toggleApplied = (ipo: IPO) => {
+    if (isApplied(ipo.id)) setApplied(applied.filter((x) => x !== ipo.id));
+    else {
+      setApplied([...applied, ipo.id]);
+      logHistory('ipo_tracked', `Tracked ${ipo.companyName} IPO as applied`, { id: ipo.id, priceBand: ipo.priceBand, gmp: ipo.gmp });
+    }
+  };
 
   return (
     <div className="space-y-5 fade-up">
@@ -61,7 +68,7 @@ export const IPOsHub: React.FC = () => {
         <SectionHeader
           icon={<Rocket className="w-5 h-5" />}
           title="IPOs Hub"
-          subtitle="Mainboard and SME issues with grey market premium (GMP), subscription and listing data"
+          subtitle={`Mainboard and SME issues with grey market premium (GMP), subscription and listing data${feed.data?.as_of ? ` · fetched ${timeAgo(Date.parse(feed.data.as_of) / 1000)}` : ''}`}
           right={
             feed.data?.attribution && (
               <a href={feed.data.attribution.url} target="_blank" rel="noopener noreferrer" className="chip hover:text-brand">
@@ -70,11 +77,11 @@ export const IPOsHub: React.FC = () => {
             )
           }
         />
-        {feed.data?.notice && (
+        {feed.data?.notice && feed.data.source === 'live' && (
           <div className="flex items-start gap-2 text-xs p-3 rounded-xl border border-[color-mix(in_srgb,var(--warn)_40%,transparent)] bg-[color-mix(in_srgb,var(--warn)_10%,transparent)]">
             <AlertTriangle className="w-4 h-4 text-[var(--warn)] shrink-0" />
             <span>
-              {feed.data.notice} {feed.data.source === 'snapshot' && feed.data.as_of ? `Snapshot date: ${feed.data.as_of}. Statuses may have changed since then.` : ''}
+              {feed.data.notice}
             </span>
           </div>
         )}
@@ -93,7 +100,11 @@ export const IPOsHub: React.FC = () => {
       {feed.error && !feed.data && <ErrorState message={`IPO data unavailable: ${feed.error}`} onRetry={feed.reload} />}
       {!feed.data && !feed.error && <SkeletonRows rows={5} className="h-16" />}
 
-      {feed.data && (
+      {feed.data && feed.data.source !== 'live' && (
+        <ErrorState message={feed.data.notice ?? 'Live IPO data is unavailable right now.'} onRetry={feed.reload} />
+      )}
+
+      {feed.data?.source === 'live' && (
         <div className="grid lg:grid-cols-5 gap-5">
           <div className="lg:col-span-3 groww-card p-3 max-h-[680px] overflow-y-auto">
             {list.length === 0 ? (
@@ -172,7 +183,7 @@ export const IPOsHub: React.FC = () => {
                   Signal combines GMP % and subscription; GMP is an unofficial grey-market indicator and can change quickly.
                 </p>
                 <div className="flex gap-2">
-                  <button onClick={() => toggleApplied(selected.id)} className={`${isApplied(selected.id) ? 'btn-ghost' : 'groww-btn-primary'} text-sm flex-1 flex items-center justify-center gap-1.5`}>
+                  <button onClick={() => toggleApplied(selected)} className={`${isApplied(selected.id) ? 'btn-ghost' : 'groww-btn-primary'} text-sm flex-1 flex items-center justify-center gap-1.5`}>
                     {isApplied(selected.id) ? <><BookmarkCheck className="w-4 h-4" /> Tracked as applied</> : <><BookmarkPlus className="w-4 h-4" /> Track as applied</>}
                   </button>
                   {selected.url && (

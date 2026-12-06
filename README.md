@@ -35,10 +35,11 @@ VITTIYA is a web terminal for Indian and global markets. It combines live prices
 | **Global Markets Map** | World map of benchmark indices coloured by the day's move, trade lanes that matter to India, and country headlines. |
 | **Supply Chain** | Input sensitivities, suppliers, customers and revenue mix for major Indian companies, with live prices for each input. |
 | **Portfolio Stress Test** | Enter holdings, choose or type a shock, and get an estimated move per stock from its sector link and 1-year beta to the Nifty 50. |
+| **My History** | Your own activity saved to the database: scenarios run, stress tests, questions asked, tracked IPOs, watchlist, holdings and SIP plans, with a private sync code to restore them on another device. |
 | **Calculators** | SIP, FD, lumpsum, SWP, mutual fund CAGR, SSY, income tax (old vs new), PPF, EPF, RD, EMI, GST and XIRR. |
 | **Assistant** | Chat that calls live tools (quotes, stock stats, symbol search, news, causal simulation, IPOs, calculations) and links straight to the right screen. |
 
-Also included: a live ticker strip with NSE and US session status, `Ctrl/Cmd + K` search across NSE, BSE and US listings, high-impact news alerts, dark and light themes, and a responsive layout for phones. Watchlist, holdings, SIP plans, tracked IPOs and chat history are saved in the browser.
+Also included: a live ticker strip with NSE and US session status, `Ctrl/Cmd + K` search across NSE, BSE and US listings, high-impact news alerts, dark and light themes, and a responsive layout for phones. Watchlist, holdings, SIP plans and tracked IPOs are saved to the database under a private sync code, along with an activity history. Market data is never stored: every quote, chart, headline and IPO figure is fetched live, and anything a source cannot provide is shown as unavailable rather than filled with old or sample values.
 
 ---
 
@@ -49,7 +50,8 @@ React + Vite frontend  ──/api──▶  FastAPI backend  ──▶  Yahoo Fi
                                         │             ──▶  RSS news feeds (Economic Times, Moneycontrol, Mint, NDTV Profit, Google News)
                                         │             ──▶  IPO Guru API (IPO and GMP data, optional key)
                                         │             ──▶  Groq or any OpenAI-compatible model API (optional key)
-                                        └── in-memory TTL cache with stale fallback, per-IP rate limits
+                                        ├── Postgres (Neon free tier) for user data and activity history
+                                        └── short in-memory and CDN caching, per-IP rate limits
 ```
 
 **Backend modules (`backend/`)**
@@ -61,9 +63,10 @@ React + Vite frontend  ──/api──▶  FastAPI backend  ──▶  Yahoo Fi
 | `symbols.py` | Index, commodity, FX and Nifty 50 symbol maps (for example `MIDCPNIFTY → NIFTY_MID_SELECT.NS`, `BRENT → BZ=F`) |
 | `news.py` | Feed ingestion, deduplication (URL and title similarity), sentiment lexicon, categorisation, ripple effects |
 | `causal.py` | Weighted causal DAG, trigger parsing, topological propagation, scoring |
-| `ipo.py` | Live IPO feed with a bundled snapshot fallback |
+| `ipo.py` | Live IPO and GMP feed (shown as unavailable when the source is down) |
+| `store.py` | User data and activity history in Postgres (SQLite locally) |
 | `chat.py` | Assistant with tool calling and a deterministic fallback when no model key is set |
-| `cache.py` | Async TTL cache |
+| `cache.py` | Short-lived request cache that keeps sources within their rate limits |
 
 ### Causal engine in brief
 
@@ -89,6 +92,8 @@ React + Vite frontend  ──/api──▶  FastAPI backend  ──▶  Yahoo Fi
 | GET | `/api/causal/graph`, `/api/causal/live` | Graph definition and headline scenarios |
 | POST | `/api/portfolio/stress` | Portfolio stress test |
 | POST | `/api/chat` | Assistant |
+| GET, PUT | `/api/state/{code}` | Saved watchlist, holdings, tracked IPOs and SIP plans |
+| GET, POST, DELETE | `/api/history/{code}` | Activity history |
 
 ---
 
@@ -119,7 +124,8 @@ Optional keys go in the backend environment (see `.env.example`):
 | :--- | :--- |
 | `GROQ_API_KEY` | Enables the language model for the assistant (free key at console.groq.com). Without it, the assistant still answers from live tools. |
 | `LLM_BASE_URL`, `LLM_API_KEY`, `LLM_MODEL` | Use any other OpenAI-compatible provider or model. |
-| `IPOGURU_API_KEY` | Live IPO and GMP data. Without it, a bundled snapshot is shown with a notice. |
+| `IPOGURU_API_KEY` | Live IPO and GMP data (free key). Without it, the IPO screen says the feed is not connected. |
+| `DATABASE_URL` | Postgres connection string (set automatically when Neon is added in Vercel). Without it, a local SQLite file is used. |
 | `ALLOWED_ORIGINS` | Allowed browser origins when the API is hosted on a different domain. |
 | `VITE_API_BASE_URL` | Frontend setting for a separately hosted API. Leave empty when both are on one domain. |
 
@@ -134,7 +140,7 @@ npm run build
 
 ## Deployment
 
-The project deploys to Vercel's free tier as one project: the Vite build is served as static files and `api/index.py` runs the FastAPI app as a Python function (see `vercel.json`). Import the GitHub repository in Vercel, add the optional keys above under Environment Variables, and deploy.
+The project deploys to Vercel's free tier as one project: the Vite build is served as static files and `api/index.py` runs the FastAPI app as a Python function (see `vercel.json`). Import the GitHub repository in Vercel, add Neon Postgres from the Storage tab (free plan, sets `DATABASE_URL`), add the keys above under Environment Variables, and deploy.
 
 `render.yaml` is included for hosting the API on Render's free tier instead. In that case set `VITE_API_BASE_URL` on the frontend and `ALLOWED_ORIGINS` on the API.
 
@@ -145,7 +151,6 @@ The project deploys to Vercel's free tier as one project: the Vite build is serv
 ```
 ├── api/index.py              Vercel function entry point
 ├── backend/                  FastAPI service (see table above)
-│   └── data/ipo_snapshot.json
 ├── src/
 │   ├── App.tsx               Shell, navigation, news wire
 │   ├── components/

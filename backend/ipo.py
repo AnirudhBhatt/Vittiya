@@ -2,24 +2,21 @@
 
 Live data: IPO Guru developer API (free plan) when IPOGURU_API_KEY is set.
 Attribution to ipoguru.in is required by their terms and is returned in the
-payload so the UI can show it. Without a key we serve the bundled snapshot and
-say so explicitly.
+payload so the UI can show it. Without a key, or when the feed fails, the API
+says the data is unavailable rather than showing old figures.
 """
 
 from __future__ import annotations
 
-import json
 import os
 import re
 from datetime import date, datetime
-from pathlib import Path
 from typing import Any, Dict, Optional
 
 import cache
 from market import client
 
 API = "https://www.ipoguru.in/api/v2"
-SNAPSHOT = Path(__file__).parent / "data" / "ipo_snapshot.json"
 
 
 def _num(v: Any) -> Optional[float]:
@@ -108,26 +105,17 @@ async def _load_live() -> Dict[str, Any]:
             "attribution": {"label": "IPO & GMP data: IPO Guru", "url": "https://www.ipoguru.in"}}
 
 
-def _snapshot() -> Dict[str, Any]:
-    raw = json.loads(SNAPSHOT.read_text())
-    items = []
-    for it in raw["items"]:
-        it = dict(it)
-        it.pop("aiRating", None)
-        it["signal"] = rating(_num(it.get("gmpPercentage")), _num(it.get("subscriptionTimes")))
-        items.append(it)
-    return {"items": items, "source": "snapshot", "as_of": raw.get("as_of"),
-            "notice": "Live IPO feed is not configured on the server (IPOGURU_API_KEY). Showing the last saved snapshot."}
+# Free plan allows 10 calls a day: refresh every 2.5 hours (the HTTP layer
+# also lets the CDN cache this response for the same period).
+IPO_TTL = 9000
 
 
 async def list_ipos() -> Dict[str, Any]:
-    if os.getenv("IPOGURU_API_KEY"):
-        try:
-            # Free plan: 10 calls/day -> refresh every 3 hours
-            value, stale = await cache.cached("ipos:live", 3 * 3600, _load_live)
-            return {**value, "stale": stale}
-        except Exception as e:
-            snap = _snapshot()
-            snap["notice"] = f"Live IPO feed unavailable ({e}). Showing the last saved snapshot."
-            return snap
-    return _snapshot()
+    if not os.getenv("IPOGURU_API_KEY"):
+        return {"items": [], "source": "unavailable",
+                "notice": "Live IPO data is not connected on the server yet."}
+    try:
+        value, stale = await cache.cached("ipos:live", IPO_TTL, _load_live, max_stale=IPO_TTL)
+        return {**value, "stale": stale}
+    except Exception as e:
+        return {"items": [], "source": "unavailable", "notice": f"Live IPO feed is unavailable right now ({e}). Please try again later."}

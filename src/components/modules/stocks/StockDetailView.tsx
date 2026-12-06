@@ -1,3 +1,4 @@
+import { logHistory } from '../../../lib/sync';
 import React, { useMemo, useState } from 'react';
 import { ArrowLeft, Calendar, ChevronRight, ExternalLink, Newspaper, Star, Trash2 } from 'lucide-react';
 import { TradingViewChart } from '../../common/TradingViewChart';
@@ -129,7 +130,13 @@ const SipModal: React.FC<{ open: boolean; onClose: () => void; detail: StockDeta
 
         <button
           className="groww-btn-primary w-full"
-          onClick={() =>
+          onClick={() => {
+            logHistory('sip_plan', `SIP plan: ₹${monthly.toLocaleString('en-IN')}/month in ${detail.symbol} for ${years} years`, {
+              symbol: detail.symbol,
+              monthly,
+              years,
+              cagr
+            });
             setPlans([
               {
                 id: `${detail.symbol}-${Date.now()}`,
@@ -141,8 +148,8 @@ const SipModal: React.FC<{ open: boolean; onClose: () => void; detail: StockDeta
                 createdAt: Date.now()
               },
               ...plans
-            ])
-          }
+            ]);
+          }}
         >
           Save SIP plan
         </button>
@@ -215,7 +222,10 @@ export const StockDetailView: React.FC<StockDetailViewProps> = ({ symbol, onBack
           </div>
         </div>
         <button
-          onClick={() => setWatchlist(watched ? watchlist.filter((s) => s !== clean) : [clean, ...watchlist])}
+          onClick={() => {
+            if (!watched) logHistory('watchlist', `Added ${clean} to watchlist`, { symbol: clean, price: d?.price ?? null });
+            setWatchlist(watched ? watchlist.filter((s) => s !== clean) : [clean, ...watchlist]);
+          }}
           className={`btn-ghost text-xs flex items-center gap-1.5 ${watched ? 'text-[var(--warn)]' : ''}`}
           aria-pressed={watched}
         >

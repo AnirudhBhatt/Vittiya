@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { Play, Plus, ShieldAlert, Trash2 } from 'lucide-react';
 import { api, type StressResult } from '../../../services/api';
 import { usePersistentState } from '../../../hooks/usePersistentState';
+import { logHistory } from '../../../lib/sync';
 import { formatNumber, formatPrice } from '../../../lib/format';
 import { EmptyState, ErrorState, SectionHeader, SkeletonRows } from '../../ui';
 
@@ -25,14 +26,6 @@ const PRESETS = [
   'Gold surges 10%'
 ];
 
-const SAMPLE: Holding[] = [
-  { symbol: 'RELIANCE', qty: 10 },
-  { symbol: 'HDFCBANK', qty: 15 },
-  { symbol: 'INFY', qty: 12 },
-  { symbol: 'MARUTI', qty: 2 },
-  { symbol: 'TATASTEEL', qty: 60 }
-];
-
 export const PortfolioStressTester: React.FC<Props> = ({ onSelectStock }) => {
   const [holdings, setHoldings] = usePersistentState<Holding[]>('vittiya_holdings', []);
   const [scenario, setScenario] = useState(PRESETS[0]);
@@ -49,6 +42,7 @@ export const PortfolioStressTester: React.FC<Props> = ({ onSelectStock }) => {
     const avg = Number(draft.avg);
     const next = holdings.filter((h) => h.symbol !== symbol);
     setHoldings([...next, { symbol, qty, ...(avg > 0 ? { avg_price: avg } : {}) }]);
+    logHistory('holding', `Added ${qty} ${symbol}${avg > 0 ? ` @ ₹${avg}` : ''} to holdings`, { symbol, qty, avg_price: avg || null });
     setDraft({ symbol: '', qty: '', avg: '' });
   };
 
@@ -57,7 +51,13 @@ export const PortfolioStressTester: React.FC<Props> = ({ onSelectStock }) => {
     setLoading(true);
     setError(null);
     try {
-      setResult(await api.stress(holdings, sc));
+      const res = await api.stress(holdings, sc);
+      setResult(res);
+      logHistory('stress_test', `Stress test: ${sc}`, {
+        portfolio_value: res.portfolio_value,
+        scenario_pnl: res.scenario_pnl,
+        scenario_pct: res.scenario_pct
+      });
     } catch (e) {
       setError((e as Error).message);
     } finally {
@@ -89,10 +89,7 @@ export const PortfolioStressTester: React.FC<Props> = ({ onSelectStock }) => {
               <button type="submit" className="groww-btn-primary px-3" aria-label="Add holding"><Plus className="w-4 h-4" /></button>
             </form>
             {holdings.length === 0 ? (
-              <div className="text-center space-y-2 py-4">
-                <p className="text-xs text-[var(--text-secondary)]">No holdings yet. Add your own, or try a sample portfolio.</p>
-                <button onClick={() => setHoldings(SAMPLE)} className="btn-ghost text-xs">Load sample portfolio</button>
-              </div>
+              <p className="text-xs text-[var(--text-secondary)] text-center py-4">No holdings yet. Add your stocks above with quantity and, optionally, your average buy price.</p>
             ) : (
               <div className="divide-y divide-[var(--border-color)]">
                 {holdings.map((h) => (

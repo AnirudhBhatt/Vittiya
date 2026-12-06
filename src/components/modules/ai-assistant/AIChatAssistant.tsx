@@ -1,3 +1,4 @@
+import { logHistory } from '../../../lib/sync';
 import React, { useEffect, useRef, useState } from 'react';
 import { ArrowRight, Bot, Loader2, RefreshCw, Send, User, Wrench } from 'lucide-react';
 import { api } from '../../../services/api';
@@ -115,6 +116,7 @@ export const AIChatAssistant: React.FC<Props> = ({ onNavigateTab, onSelectStock 
         .slice(-12)
         .map((m) => ({ role: m.role, content: m.content }));
       const res = await api.chat(history);
+      logHistory('question', q, { tab: res.tab ?? null, tools: res.tools_used });
       setMessages((prev) => [
         ...prev,
         {

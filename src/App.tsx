@@ -7,6 +7,7 @@ import {
   DollarSign,
   Flame,
   Globe,
+  History,
   Layers,
   LayoutDashboard,
   Network,
@@ -41,6 +42,7 @@ const CurrencyConverterHub = lazy(() => import('./components/modules/forex/Curre
 const CommoditiesExchange = lazy(() => import('./components/modules/commodities/CommoditiesExchange').then((m) => ({ default: m.CommoditiesExchange })));
 const IPOsHub = lazy(() => import('./components/modules/ipo/IPOsHub').then((m) => ({ default: m.IPOsHub })));
 const CausalBrainHub = lazy(() => import('./components/modules/brain/CausalBrainHub').then((m) => ({ default: m.CausalBrainHub })));
+const MyHistory = lazy(() => import('./components/modules/history/MyHistory').then((m) => ({ default: m.MyHistory })));
 const AIChatAssistant = lazy(() => import('./components/modules/ai-assistant/AIChatAssistant').then((m) => ({ default: m.AIChatAssistant })));
 
 const TABS = [
@@ -56,7 +58,8 @@ const TABS = [
   { key: 'supply', label: 'Supply Chain', icon: Layers },
   { key: 'portfolio', label: 'Portfolio Stress', icon: ShieldAlert },
   { key: 'calcHub', label: 'Calculators', icon: Calculator },
-  { key: 'chat', label: 'AI Assistant', icon: Bot }
+  { key: 'chat', label: 'AI Assistant', icon: Bot },
+  { key: 'history', label: 'My History', icon: History }
 ] as const;
 
 type TabKey = (typeof TABS)[number]['key'] | 'stockDetail';
@@ -155,7 +158,7 @@ export function App() {
     [news.data, sourceFilter]
   );
 
-  const showSidebar = activeTab !== 'chat' && activeTab !== 'news';
+  const showSidebar = activeTab !== 'chat' && activeTab !== 'news' && activeTab !== 'history';
 
   return (
     <div className="min-h-screen bg-[var(--bg-primary)] text-[var(--text-primary)] flex flex-col selection:bg-[var(--brand)] selection:text-[#04110D]">
@@ -231,6 +234,7 @@ export function App() {
           {activeTab === 'portfolio' && <PortfolioStressTester onSelectStock={selectStock} />}
           {activeTab === 'calcHub' && <FinancialCalculatorsHub />}
           {activeTab === 'chat' && <AIChatAssistant onNavigateTab={navigate} onSelectStock={selectStock} />}
+          {activeTab === 'history' && <MyHistory onNavigateTab={navigate} onSelectStock={selectStock} />}
           </Suspense>
         </main>
 

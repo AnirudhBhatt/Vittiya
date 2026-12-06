@@ -1,3 +1,4 @@
+import { logHistory } from '../../../lib/sync';
 import React, { useEffect, useMemo, useState } from 'react';
 import {
   Background,
@@ -84,13 +85,17 @@ export const CausalGraphFlow: React.FC<Props> = ({ initialQuery, onSelectStock }
   const [showFormula, setShowFormula] = useState(false);
   const live = useApi(() => api.liveScenarios(), []);
 
-  const run = async (q: string) => {
+  const run = async (q: string, record = true) => {
     setQuery(q);
     setLoading(true);
     setError(null);
     setSelected(null);
     try {
-      setSim(await api.simulate(q));
+      const res = await api.simulate(q);
+      setSim(res);
+      if (record && res.matched && res.scores) {
+        logHistory('simulation', q, { ...res.scores, winners: res.winners?.slice(0, 3).map((w) => w.label), losers: res.losers?.slice(0, 3).map((l) => l.label) });
+      }
     } catch (e) {
       setError((e as Error).message);
     } finally {
@@ -99,7 +104,7 @@ export const CausalGraphFlow: React.FC<Props> = ({ initialQuery, onSelectStock }
   };
 
   useEffect(() => {
-    run(initialQuery || PRESETS[0]);
+    run(initialQuery || PRESETS[0], Boolean(initialQuery));
   }, [initialQuery]);
 
   const nodes: Node<FlowData>[] = useMemo(
