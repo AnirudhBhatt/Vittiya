@@ -261,7 +261,7 @@ export function App() {
 
         {showSidebar && (
           <aside className="w-full xl:w-[380px] shrink-0 xl:sticky xl:top-[120px] xl:self-start groww-card p-4 flex flex-col xl:max-h-[calc(100vh-140px)]">
-            <div className="flex items-center justify-between pb-3 border-b border-[var(--border-color)]">
+            <div className="shrink-0 flex items-center justify-between pb-3 border-b border-[var(--border-color)]">
               <div className="flex items-center gap-2">
                 <Radio className={`w-4 h-4 ${streamOn ? 'text-[var(--down)] pulse-glow' : 'text-[var(--text-muted)]'}`} />
                 <div>
@@ -281,26 +281,26 @@ export function App() {
               </button>
             </div>
 
-            <div className="flex gap-1 overflow-x-auto scrollbar-none py-3">
+            <div className="shrink-0 flex items-center gap-1 overflow-x-auto scrollbar-none py-3">
               {['ALL', ...sources].map((s) => (
                 <button
                   key={s}
                   onClick={() => setSourceFilter(s)}
-                  className={`groww-pill-tab text-[11px] px-2.5 py-1 ${sourceFilter === s ? 'groww-pill-tab-active' : 'groww-pill-tab-inactive'}`}
+                  className={`groww-pill-tab pill-sm shrink-0 ${sourceFilter === s ? 'groww-pill-tab-active' : 'groww-pill-tab-inactive'}`}
                 >
                   {s === 'ALL' ? 'All sources' : s}
                 </button>
               ))}
             </div>
 
-            <div className="space-y-2.5 overflow-y-auto pr-1 max-h-[640px] xl:max-h-none">
+            <div className="space-y-2.5 overflow-y-auto pr-1 max-h-[640px] xl:max-h-none min-h-0 flex-1">
               {news.error && !news.data && <ErrorState compact message="News feed unavailable" onRetry={news.reload} />}
               {!news.data && !news.error && <SkeletonRows rows={5} className="h-24" />}
               {wire.map((n) => (
                 <NewsCard key={n.id} item={n} compact />
               ))}
             </div>
-            <button onClick={() => setActiveTab('news')} className="mt-3 btn-ghost text-xs w-full">
+            <button onClick={() => setActiveTab('news')} className="shrink-0 mt-3 btn-ghost text-xs w-full">
               Open full News Radar →
             </button>
           </aside>

@@ -89,16 +89,16 @@ export const AllStocks: React.FC<Props> = ({ onSelectStock }) => {
             <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-[var(--text-muted)]" />
             <input className="input w-full pl-9" placeholder={market === 'india' ? 'Search by symbol, company or ISIN' : 'Search by ticker or company'} value={q} onChange={(e) => setQ(e.target.value)} aria-label="Search stocks" />
           </label>
-          <select className="input" value={exchange} onChange={(e) => { setExchange(e.target.value); setPage(1); }} aria-label="Exchange">
+          <select className="input w-auto max-w-[220px]" value={exchange} onChange={(e) => { setExchange(e.target.value); setPage(1); }} aria-label="Exchange">
             {exchanges.map((x) => <option key={x} value={x}>{x === 'all' ? 'All exchanges' : x === 'SME' ? 'SME only' : x}</option>)}
           </select>
           {market === 'india' && (
-            <select className="input" value={industry} onChange={(e) => { setIndustry(e.target.value); setPage(1); }} aria-label="Industry">
+            <select className="input w-auto max-w-[220px]" value={industry} onChange={(e) => { setIndustry(e.target.value); setPage(1); }} aria-label="Industry">
               <option value="">All industries</option>
               {(list.data?.industries ?? []).map(([name, n]) => <option key={name} value={name}>{name} ({n})</option>)}
             </select>
           )}
-          <select className="input" value={sort} onChange={(e) => { setSort(e.target.value); setPage(1); }} aria-label="Sort by">
+          <select className="input w-auto max-w-[220px]" value={sort} onChange={(e) => { setSort(e.target.value); setPage(1); }} aria-label="Sort by">
             {SORTS[market].map((s) => <option key={s} value={s}>Sort: {SORT_LABELS[s]}</option>)}
           </select>
           <button className="btn-ghost text-xs" onClick={() => setOrder(order === 'desc' ? 'asc' : 'desc')}>{order === 'desc' ? '↓ Descending' : '↑ Ascending'}</button>

@@ -121,6 +121,7 @@ h1, h2, h3, .tracking-tight {
   border-radius: 1rem;
 }
 
+@layer components {
 /* Buttons */
 .groww-btn-primary {
   background-color: var(--brand);
@@ -164,6 +165,11 @@ h1, h2, h3, .tracking-tight {
   font-size: 0.8125rem;
   transition: all 0.18s ease;
   white-space: nowrap;
+}
+.pill-sm {
+  padding: 0.3rem 0.75rem;
+  font-size: 0.72rem;
+  line-height: 1.2;
 }
 .groww-pill-tab-active {
   background: var(--card-bg);
@@ -238,6 +244,8 @@ h1, h2, h3, .tracking-tight {
   outline: none;
   border-color: var(--brand);
   box-shadow: 0 0 0 3px var(--brand-soft);
+}
+
 }
 
 .text-up { color: var(--up); }
