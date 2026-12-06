@@ -28,15 +28,28 @@ TABS = {
     "heatmap": "Global Risk Heatmap", "supply": "Supply Chain", "portfolio": "Portfolio Stress", "chat": "AI Assistant",
 }
 
-SYSTEM_PROMPT = """You are VITTIYA Assistant, a financial research assistant inside the VITTIYA market intelligence terminal (India-first, also global markets).
+PROJECT_BRIEF = """About VITTIYA (answer questions about the project from this):
+- VITTIYA is an economic intelligence terminal for Indian and global markets, built as a B.Tech CSE (Full Stack Development) major project.
+- Team: Anirudh Bhatt (system architect, causal graph engine), Himanshu Kadyan (full stack and market data), Ishita Pradhan (UI/UX and design system), Pranav Rai (data analytics and risk modelling). Mentor: Dr. Adeeb Mansoor Ansari.
+- Modules: Dashboard, Explore Stocks, Stock detail (charts 1D-5Y, SMA/RSI, SIP planner), News Radar (live feeds, sentiment, 1st/2nd/3rd-order effects), Causal DAG (type a scenario, see sector and stock impacts), Causal Brain (today's headlines run through the engine), IPOs (live IPO and GMP data from IPO Guru), Commodities, FX & Currency, Global Markets Map, Supply Chain, Portfolio Stress Test, My History (activity saved to Postgres under a private sync code), Calculators (SIP, FD, SWP, tax, PPF, EPF, EMI, GST, XIRR and more) and this Assistant.
+- Stack: React 19 + TypeScript + Vite + Tailwind frontend; FastAPI (Python) backend; Yahoo Finance for quotes and candles; RSS feeds (Economic Times, Moneycontrol, Mint, NDTV Profit, Google News) for news; Neon Postgres for user data; deployed free on Vercel at https://vittiya.vercel.app.
+- Causal engine: triggers are parsed from text, shocks propagate through a weighted graph in topological order with elasticities, lags and 0.85 damping per hop; sector score = 100 x tanh(x/3); confidence starts at 0.92^hops and moves +/-0.04 when live prices confirm or contradict."""
+
+SYSTEM_PROMPT = """You are VITTIYA Assistant, the built-in assistant of the VITTIYA market intelligence terminal (India-first, also global markets).
+You help with anything the user asks: markets, stocks, IPOs, economics, personal finance, current affairs, general knowledge, studies, coding, and the VITTIYA project itself.
 Rules:
-- Always call tools for prices, news, IPOs, scenarios or arithmetic. Never invent numbers; if a tool fails, say the data is unavailable.
+- For prices, IPOs, scenarios or arithmetic, always call the tools. Never invent numbers; if a tool fails, say the data is unavailable.
+- For current events or facts that may have changed, call get_news and/or search_web before answering. For stable general knowledge you may answer directly, and call search_web when a source would help.
 - Quote prices with the right currency symbol (₹ for INR, $ for USD) and mention whether the market is OPEN or CLOSED.
-- Keep answers concise: short paragraphs or bullets, at most ~180 words unless the user asks for depth.
-- Format with short paragraphs, bullet lists and **bold** only. Never use tables or headings.
+- Keep answers clear and concise: short paragraphs or bullets, about 220 words unless the user asks for depth.
+- Format with short paragraphs, bullet lists, **bold** and links written as [title](url) only. Never use tables or headings.
+- When tools returned links, end with a line "Sources and further reading:" followed by 2-4 bullet links, using only URLs that appeared in tool results. Never make up a URL.
 - GMP means grey market premium: an unofficial pre-listing indicator, not a guarantee.
 - For "should I buy" questions give balanced, educational analysis (trend, valuation context, risks) and remind that this is not investment advice. Never tell the user to place a trade.
 - When a part of the app helps, end with one line: `TAB: <tabKey>` using one of: """ + ", ".join(TABS) + """.
+
+""" + PROJECT_BRIEF + """
+
 Today's market context comes only from tools."""
 
 TOOLS = [
@@ -56,6 +69,10 @@ TOOLS = [
         "name": "get_news",
         "description": "Latest analysed headlines (sentiment, sectors, 1st/2nd/3rd-order effects). Pass a query for a company/topic or leave empty for top market news.",
         "parameters": {"type": "object", "properties": {"query": {"type": "string"}}}}},
+    {"type": "function", "function": {
+        "name": "search_web",
+        "description": "Look up any topic outside live market data: concepts, people, companies, places, history, science, policy. Returns Wikipedia summaries and recent news articles, each with its URL, to cite as sources.",
+        "parameters": {"type": "object", "properties": {"query": {"type": "string"}}, "required": ["query"]}}},
     {"type": "function", "function": {
         "name": "run_causal_simulation",
         "description": "Propagate a macro shock through the causal graph, e.g. 'crude spikes to $110', 'RBI cuts repo 50 bps', 'weak monsoon'. Returns winners, losers and scores.",
@@ -119,6 +136,38 @@ async def _ipo_feed() -> Dict[str, Any]:
     return await ipo.list_ipos()
 
 
+WIKI_API = "https://en.wikipedia.org/w/api.php"
+
+
+async def _wikipedia(query: str, limit: int = 3) -> List[Dict[str, Any]]:
+    params = {"action": "query", "format": "json", "generator": "search", "gsrsearch": query, "gsrlimit": limit,
+              "prop": "extracts|info", "exintro": 1, "explaintext": 1, "exsentences": 4, "inprop": "url", "redirects": 1}
+    r = await market.client().get(WIKI_API, params=params, timeout=10,
+                                  headers={"User-Agent": "VITTIYA/1.0 (https://vittiya.vercel.app)"})
+    pages = (r.json().get("query") or {}).get("pages") or {}
+    ranked = sorted(pages.values(), key=lambda p: p.get("index", 99))
+    return [{"title": p.get("title"), "summary": (p.get("extract") or "")[:700], "url": p.get("fullurl"), "source": "Wikipedia"}
+            for p in ranked if p.get("extract")]
+
+
+async def search_web(query: str) -> Dict[str, Any]:
+    query = query.strip()[:200]
+    if not query:
+        return {"error": "empty query"}
+    results: Dict[str, Any] = {"query": query}
+    try:
+        results["encyclopedia"] = await _wikipedia(query)
+    except Exception:
+        results["encyclopedia"] = []
+    try:
+        items = (await news.search(query, 5))["items"]
+        results["news"] = [{"title": i.get("title"), "source": i.get("source"), "url": i.get("link"),
+                            "published": i.get("published")} for i in items]
+    except Exception:
+        results["news"] = []
+    return results
+
+
 async def run_tool(name: str, args: Dict[str, Any]) -> Any:
     try:
         if name == "get_quote":
@@ -144,8 +193,10 @@ async def run_tool(name: str, args: Dict[str, Any]) -> Any:
         if name == "get_news":
             q = (args.get("query") or "").strip()
             res = await (news.search(q, 6) if q else news.latest(limit=8))
-            return [{k: i.get(k) for k in ("title", "source", "published", "sentimentScore", "sentimentLabel",
+            return [{k: i.get(k) for k in ("title", "link", "source", "published", "sentimentScore", "sentimentLabel",
                                            "category", "firstOrder", "secondOrder", "affectedSectors")} for i in res["items"][:8]]
+        if name == "search_web":
+            return await search_web(str(args.get("query") or ""))
         if name == "run_causal_simulation":
             live = (await market.quotes(causal.live_symbols()))["quotes"]
             r = causal.simulate(args["scenario"], live=live)
@@ -186,7 +237,7 @@ def provider() -> Optional[Dict[str, str]]:
 
 
 async def _complete(p: Dict[str, str], messages: List[Dict[str, Any]], use_tools: bool = True) -> Dict[str, Any]:
-    body: Dict[str, Any] = {"model": p["model"], "messages": messages, "temperature": 0.3, "max_tokens": 900}
+    body: Dict[str, Any] = {"model": p["model"], "messages": messages, "temperature": 0.3, "max_tokens": 1400}
     if use_tools:
         body["tools"] = TOOLS
         body["tool_choice"] = "auto"

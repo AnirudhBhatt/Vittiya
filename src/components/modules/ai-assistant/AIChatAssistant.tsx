@@ -29,7 +29,9 @@ const SUGGESTIONS = [
   'What happens to Indian stocks if crude spikes to $110?',
   'Which IPOs are open right now and what is their GMP?',
   'SIP of ₹5,000 for 15 years at 12% — what will it grow to?',
-  'Summarise today’s most important market news'
+  'Summarise today’s most important market news',
+  'Explain how the RBI repo rate affects inflation, with sources',
+  'How does the VITTIYA causal engine work?'
 ];
 
 const TOOL_LABELS: Record<string, string> = {
@@ -39,24 +41,41 @@ const TOOL_LABELS: Record<string, string> = {
   get_news: 'News analyser',
   run_causal_simulation: 'Causal engine',
   get_ipos: 'IPO feed',
-  calculate: 'Calculator'
+  calculate: 'Calculator',
+  search_web: 'Web lookup'
 };
 
 const WELCOME: ChatMessage = {
   id: 'welcome',
   role: 'assistant',
   content:
-    'Hi! I answer with **live data**: quotes for NSE/BSE and global markets, analysed news, IPOs, macro "what-if" scenarios through the causal engine, and SIP/EMI maths.\n\nAsk about any stock, index or event.',
+    'Hi! I answer with **live data**: quotes for NSE/BSE and global markets, analysed news, IPOs, macro "what-if" scenarios through the causal engine, and SIP/EMI maths.\n\nYou can also ask general questions, about economics, current affairs or this project, and I will add news and reference links where they help.',
   time: Date.now()
 };
 
-/** Minimal, safe markdown: paragraphs, bullet lists, **bold**, `code`. */
+/** Minimal, safe markdown: paragraphs, bullet lists, **bold**, `code` and http(s) links. */
+const SAFE_URL = /^https?:\/\/[^\s<>"]+$/i;
+
+function link(href: string, label: string, key: string) {
+  const url = href.replace(/[).,;]+$/, '');
+  if (!SAFE_URL.test(url)) return <React.Fragment key={key}>{label}</React.Fragment>;
+  return (
+    <a key={key} href={url} target="_blank" rel="noopener noreferrer" className="text-brand underline underline-offset-2 break-words">
+      {label === href ? url.replace(/^https?:\/\/(www\.)?/, '').slice(0, 60) : label}
+    </a>
+  );
+}
+
 function renderInline(text: string, key: string) {
-  const parts = text.split(/(\*\*[^*]+\*\*|`[^`]+`)/g);
+  const parts = text.split(/(\*\*[^*]+\*\*|`[^`]+`|\[[^\]]+\]\(https?:\/\/[^)\s]+\)|https?:\/\/[^\s<>"]+)/g);
   return parts.map((p, i) => {
-    if (p.startsWith('**') && p.endsWith('**')) return <strong key={`${key}-${i}`}>{p.slice(2, -2)}</strong>;
-    if (p.startsWith('`') && p.endsWith('`')) return <code key={`${key}-${i}`}>{p.slice(1, -1)}</code>;
-    return <React.Fragment key={`${key}-${i}`}>{p}</React.Fragment>;
+    const k = `${key}-${i}`;
+    if (p.startsWith('**') && p.endsWith('**')) return <strong key={k}>{renderInline(p.slice(2, -2), k)}</strong>;
+    if (p.startsWith('`') && p.endsWith('`')) return <code key={k}>{p.slice(1, -1)}</code>;
+    const md = p.match(/^\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)$/);
+    if (md) return link(md[2], md[1], k);
+    if (/^https?:\/\//.test(p)) return link(p, p, k);
+    return <React.Fragment key={k}>{p}</React.Fragment>;
   });
 }
 
@@ -228,7 +247,7 @@ export const AIChatAssistant: React.FC<Props> = ({ onNavigateTab, onSelectStock 
         <input
           value={input}
           onChange={(e) => setInput(e.target.value)}
-          placeholder="Ask about a stock, index, IPO or a what-if scenario…"
+          placeholder="Ask anything: a stock, an IPO, a what-if scenario, the economy or this project…"
           className="input flex-1"
           aria-label="Message"
           maxLength={1000}
