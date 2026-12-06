@@ -797,9 +797,10 @@ def _voice_summary(text: str) -> str:
     """Short spoken version of a fallback answer: first lines only, no links or markdown."""
     text = text.split("Sources and further reading:")[0]
     text = re.sub(r"\[([^\]]+)\]\((https?://[^)]+)\)", r"\1", text)
-    text = re.sub(r"\s*\([^)]*(neutral|positive|negative)[^)]*\)", "", text)
+    text = re.sub(r"\s*\([^)]*(neutral|positive|negative|sentiment)[^)]*\)", "", text)
+    text = text.replace(" · ", ", ").replace("Recent headlines:", "In the news:")
     text = re.sub(r"https?://\S+|[*_`#]", "", text)
-    lines = [ln.strip(" -•").rstrip(":") for ln in text.splitlines() if ln.strip(" -•")]
+    lines = [ln.strip(" -•").rstrip(":.") for ln in text.splitlines() if ln.strip(" -•")]
     text = ". ".join(lines[:6])
     text = re.sub(r"\s*\(([A-Z0-9&-]+), [^)]*\)", "", text)  # drop "(SYMBOL, industry)" asides when spoken
     if len(text) > 480:
@@ -885,11 +886,12 @@ async def fallback(q: str) -> Dict[str, Any]:
                     "tab": "allStocks", "tabName": TABS["allStocks"], "tools_used": used}
 
     # 6. Stock / index quote: only when the question is about a stock or names a ticker
-    stockish = re.search(r"price|share|stock|ticker|trading at|buy|sell|invest|nse|bse|nifty|sensex|quote|52.?week|returns?\b", ql)
+    stockish = re.search(r"price|share|stock|ticker|trading at|buy|sell|invest|nse|bse|nifty|sensex|quote|52.?week|returns?\b|\bdoing\b|perform|how('s| is| are)|up or down|market cap|valuation", ql)
     tickers = re.findall(r"\b[A-Z][A-Z&\-]{2,14}\b", q)
     stop = {"what", "whats", "is", "the", "of", "for", "about", "price", "prices", "share", "shares", "stock", "stocks",
             "today", "now", "how", "doing", "tell", "me", "show", "a", "an", "on", "quote", "current", "latest",
-            "good", "buy", "should", "i", "it", "rate", "value", "please", "trading", "at", "and", "in", "to", "with"}
+            "good", "buy", "should", "i", "it", "rate", "value", "please", "trading", "at", "and", "in", "to", "with",
+            "are", "s", "performing", "performance", "up", "down", "or", "market", "cap", "valuation", "this", "week", "year"}
 
     async def _none():
         return
@@ -951,7 +953,8 @@ async def fallback(q: str) -> Dict[str, Any]:
     enc, arts = r.get("encyclopedia") or [], r.get("news") or []
     # Keep a reference article only when its title shares a real word with the question.
     qwords = {w for w in re.findall(r"[a-z]{4,}", ql)} - {"what", "which", "tell", "about", "suggest", "please", "explain", "does", "with", "that", "this", "have"}
-    enc = [e for e in enc if qwords & set(re.findall(r"[a-z]{4,}", (e.get("title") or "").lower()))]
+    need = min(2, len(qwords))
+    enc = [e for e in enc if len(qwords & set(re.findall(r"[a-z]{4,}", ((e.get("title") or "") + " " + (e.get("summary") or "")[:300]).lower()))) >= need]
     if not enc and not arts:
         return {"reply": "I could not find sources for that right now. Try rephrasing, or ask about a stock, IPO, scenario or calculation.",
                 "tools_used": used}
