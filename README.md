@@ -2,7 +2,7 @@
 
 VITTIYA is a web terminal for Indian and global markets. It combines live prices and charts, an analysed news feed, a causal graph that traces how a macro shock moves through sectors and stocks, IPO tracking with grey market premium data, portfolio stress testing, and a market assistant that answers questions from live data.
 
-**Live app:** _link added after deployment_
+**Live app:** https://vittiya.vercel.app
 
 ---
 
