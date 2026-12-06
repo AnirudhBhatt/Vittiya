@@ -3,7 +3,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { ArrowRight, Bot, CheckCircle2, ChevronDown, Loader2, Mic, RefreshCw, Send, Square, User, Volume2, VolumeX, Wrench, XCircle } from 'lucide-react';
 import { canListen, listen, stopSpeaking } from '../../../lib/speech';
 import { runActions, type AppHandlers } from '../../../lib/appActions';
-import { Speaker } from '../../../lib/voice';
+import { Speaker, unlockAudio } from '../../../lib/voice';
 import { api, type AgentStep } from '../../../services/api';
 import { useApi } from '../../../hooks/useApi';
 import { usePersistentState } from '../../../hooks/usePersistentState';
@@ -219,6 +219,7 @@ export const AIChatAssistant: React.FC<Props> = ({ onNavigateTab, onSelectStock,
   };
 
   const send = async (text: string) => {
+    unlockAudio();
     const q = text.trim();
     if (!q || busy) return;
     const userMsg: ChatMessage = { id: `u-${Date.now()}`, role: 'user', content: q, time: Date.now() };

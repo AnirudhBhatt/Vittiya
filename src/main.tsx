@@ -12,3 +12,12 @@ pullState().finally(() => {
     </StrictMode>,
   )
 })
+
+// Installable app on Windows and macOS (Chrome, Edge, Safari): register the service worker in production builds.
+if ('serviceWorker' in navigator && import.meta.env.PROD) {
+  window.addEventListener('load', () => {
+    navigator.serviceWorker.register('/sw.js').catch(() => {
+      /* the site still works without it */
+    });
+  });
+}

@@ -4,7 +4,10 @@ import { api, type AgentStep } from '../../services/api';
 import { getSyncCode, logHistory } from '../../lib/sync';
 import { runActions, type AppHandlers } from '../../lib/appActions';
 import { canListen, listen } from '../../lib/speech';
-import { LiveMic, NATURAL_VOICES, Speaker, canRecord } from '../../lib/voice';
+import { LiveMic, NATURAL_VOICES, Speaker, canRecord, unlockAudio } from '../../lib/voice';
+
+const IS_MAC = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
+const SHORTCUT = IS_MAC ? '⌥V' : 'Alt+V';
 
 type Phase = 'idle' | 'listening' | 'transcribing' | 'thinking' | 'speaking' | 'paused';
 
@@ -184,6 +187,7 @@ export const VoiceAssistant: React.FC<{ handlers: AppHandlers }> = ({ handlers }
   useEffect(() => { listenRef.current = listenTurn; }, [listenTurn]);
 
   const start = useCallback(() => {
+    unlockAudio();
     stopAll();
     const id = ++session.current;
     setOpen(true);
@@ -197,6 +201,7 @@ export const VoiceAssistant: React.FC<{ handlers: AppHandlers }> = ({ handlers }
 
   /** Tap on the orb: interrupt speech, end the current sentence, or resume. */
   const tapOrb = () => {
+    unlockAudio();
     if (phase === 'speaking') return speaker.current.stop();
     if (phase === 'listening') return mic.current?.finish();
     if (phase === 'paused' || phase === 'idle') void listenTurn(++session.current);
@@ -213,12 +218,21 @@ export const VoiceAssistant: React.FC<{ handlers: AppHandlers }> = ({ handlers }
 
   const sendText = (t: string) => {
     if (!t.trim()) return;
+    unlockAudio();
     abort.current?.abort();
     speaker.current.stop();
     void respond(t, ++session.current);
   };
 
-  // Alt+V opens or closes; Esc closes.
+  // Opened from the installed app's "Talk to VITTIYA" shortcut: wait for a tap (browsers need one to use audio).
+  useEffect(() => {
+    if (new URLSearchParams(window.location.search).get('voice') === '1') {
+      setOpen(true);
+      setPhase('paused');
+    }
+  }, []);
+
+  // Alt+V (Option+V on Mac) opens or closes; Esc closes.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.altKey && e.code === 'KeyV') {
@@ -328,7 +342,7 @@ export const VoiceAssistant: React.FC<{ handlers: AppHandlers }> = ({ handlers }
           onClick={start}
           className="fixed bottom-5 left-4 sm:left-5 z-50 h-14 pl-2.5 pr-2.5 sm:pr-5 rounded-full flex items-center gap-2 shadow-lg transition-transform hover:scale-105 voice-launch text-white font-semibold text-sm"
           aria-label="Talk to VITTIYA"
-          title="Talk to VITTIYA (Alt+V)"
+          title={`Talk to VITTIYA (${SHORTCUT})`}
         >
           <span className="w-9 h-9 rounded-full bg-white/20 flex items-center justify-center"><Mic className="w-5 h-5" /></span>
           <span className="hidden sm:inline">Talk to VITTIYA</span>

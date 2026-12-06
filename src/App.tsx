@@ -24,6 +24,7 @@ import {
 } from 'lucide-react';
 import { HeaderTicker } from './components/common/HeaderTicker';
 import { VoiceAssistant } from './components/common/VoiceAssistant';
+import { InstallApp } from './components/common/InstallApp';
 import type { SearchableAsset } from './components/common/GlobalSearchModal';
 import { ExecutiveMasterDashboard } from './components/modules/master/ExecutiveMasterDashboard';
 import { GrowwDashboard } from './components/modules/stocks/GrowwDashboard';
@@ -215,6 +216,7 @@ export function App() {
                 </button>
               );
             })}
+            <div className="ml-auto pl-2"><InstallApp compact /></div>
           </div>
         </nav>
       </div>

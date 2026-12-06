@@ -22,6 +22,24 @@ function audioCtx(): AudioContext {
   return sharedCtx;
 }
 
+/**
+ * Call from a click or key press: Safari and Chrome only allow audio to start
+ * after a user gesture, so this unlocks playback for the whole voice session.
+ */
+export function unlockAudio() {
+  try {
+    const ctx = audioCtx();
+    const b = ctx.createBuffer(1, 1, 22050);
+    const src = ctx.createBufferSource();
+    src.buffer = b;
+    src.connect(ctx.destination);
+    src.start(0);
+  } catch {
+    /* no Web Audio: device speech still works */
+  }
+  if ('speechSynthesis' in window) window.speechSynthesis.getVoices();
+}
+
 function rms(analyser: AnalyserNode, buf: Float32Array<ArrayBuffer>): number {
   analyser.getFloatTimeDomainData(buf);
   let s = 0;
@@ -146,7 +164,7 @@ export function bestDeviceVoice(lang: string): SpeechSynthesisVoice | undefined 
     else if (v.lang.startsWith(base)) s += 25;
     else return -1;
     if (/natural|neural|premium|enhanced|siri/i.test(v.name)) s += 50;
-    if (/neerja|prabhat|swara|madhur|ava|samantha|serena|aria|jenny|google uk english female|google us english|google हिन्दी|karen|moira|tessa/i.test(v.name)) s += 20;
+    if (/neerja|prabhat|swara|madhur|heera|ravi|kalpana|hemant|veena|rishi|lekha|ava|zoe|samantha|serena|aria|jenny|google uk english female|google us english|google हिन्दी|karen|moira|tessa/i.test(v.name)) s += 20;
     if (!v.localService) s += 5;
     return s;
   };
@@ -184,7 +202,6 @@ let naturalBlockedUntil = 0;
 
 export class Speaker {
   private ctrl: AbortController | null = null;
-  private audio: HTMLAudioElement | null = null;
   private levelTimer = 0;
   voice = 'hannah';
   lang = 'en-IN';
@@ -195,8 +212,6 @@ export class Speaker {
   stop() {
     this.ctrl?.abort();
     this.ctrl = null;
-    this.audio?.pause();
-    this.audio = null;
     clearInterval(this.levelTimer);
     this.onLevel?.(0);
     if ('speechSynthesis' in window) window.speechSynthesis.cancel();
@@ -232,35 +247,42 @@ export class Speaker {
     }
   }
 
-  private play(blob: Blob, ctrl: AbortController): Promise<void> {
-    return new Promise((resolve) => {
-      if (ctrl.signal.aborted) return resolve();
-      const url = URL.createObjectURL(blob);
-      const audio = new Audio(url);
-      this.audio = audio;
-      let analyser: AnalyserNode | null = null;
-      try {
-        const ctx = audioCtx();
-        const src = ctx.createMediaElementSource(audio);
-        analyser = ctx.createAnalyser();
-        analyser.fftSize = 512;
-        src.connect(analyser);
-        analyser.connect(ctx.destination);
-      } catch {
-        analyser = null;
-      }
+  /** Plays a clip through Web Audio (works with Safari's autoplay rules once unlocked) and reports its level. */
+  private async play(blob: Blob, ctrl: AbortController): Promise<void> {
+    if (ctrl.signal.aborted) return;
+    const ctx = audioCtx();
+    let buffer: AudioBuffer;
+    try {
+      buffer = await ctx.decodeAudioData(await blob.arrayBuffer());
+    } catch {
+      return;
+    }
+    if (ctrl.signal.aborted) return;
+    await new Promise<void>((resolve) => {
+      const src = ctx.createBufferSource();
+      src.buffer = buffer;
+      const analyser = ctx.createAnalyser();
+      analyser.fftSize = 512;
+      src.connect(analyser);
+      analyser.connect(ctx.destination);
       const buf = new Float32Array(512);
-      this.levelTimer = window.setInterval(() => this.onLevel?.(analyser ? Math.min(1, rms(analyser, buf) * 6) : 0.4), 60);
+      this.levelTimer = window.setInterval(() => this.onLevel?.(Math.min(1, rms(analyser, buf) * 6)), 60);
+      let finished = false;
       const done = () => {
+        if (finished) return;
+        finished = true;
         clearInterval(this.levelTimer);
         this.onLevel?.(0);
-        URL.revokeObjectURL(url);
+        try {
+          src.stop();
+        } catch {
+          /* already stopped */
+        }
         resolve();
       };
-      audio.onended = done;
-      audio.onerror = done;
+      src.onended = done;
       ctrl.signal.addEventListener('abort', done);
-      audio.play().catch(done);
+      src.start();
     });
   }
 
