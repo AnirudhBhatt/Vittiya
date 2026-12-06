@@ -325,9 +325,13 @@ export interface ChatReply {
   tabName?: string | null;
   symbol?: string;
   tools_used: string[];
+  steps?: AgentStep[];
+  elapsed?: number;
   model?: string;
   notice?: string;
 }
+
+export interface AgentStep { tool: string; label: string; detail: string; ok: boolean; seconds: number }
 
 export interface HistoryEntry {
   kind: string;
@@ -424,6 +428,6 @@ export const api = {
   addHistory: (code: string, item: { kind: string; title: string; detail?: Record<string, unknown> }) =>
     post<{ ok: boolean; at: number }>(`/api/history/${encodeURIComponent(code)}`, item),
   clearHistory: (code: string) => del<{ ok: boolean }>(`/api/history/${encodeURIComponent(code)}`),
-  chat: (messages: { role: 'user' | 'assistant'; content: string }[]) =>
-    post<ChatReply>('/api/chat', { messages }, 60000)
+  chat: (messages: { role: 'user' | 'assistant'; content: string }[], code?: string) =>
+    post<ChatReply>('/api/chat', { messages, code }, 65000)
 };

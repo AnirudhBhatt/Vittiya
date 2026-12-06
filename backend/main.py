@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import os
 import time
+from types import SimpleNamespace
 from collections import defaultdict, deque
 from typing import Any, Dict, List, Optional
 
@@ -349,6 +350,13 @@ def _beta(stock: List[Dict[str, Any]], index: List[Dict[str, Any]]) -> Optional[
 async def stress(req: StressRequest, request: Request):
     _limit(request, "stress", 20)
     shocks = [s.model_dump() for s in req.shocks] if req.shocks else None
+    return await stress_core([h.model_dump() for h in req.holdings], req.scenario, shocks)
+
+
+async def stress_core(holdings: List[Dict[str, Any]], scenario: str, shocks: Optional[List[Dict[str, Any]]] = None):
+    """Shared by the stress-test route and the agent's stress_test_portfolio tool."""
+    req = SimpleNamespace(holdings=[SimpleNamespace(symbol=h["symbol"], qty=float(h["qty"]), avg_price=h.get("avg_price"))
+                                    for h in holdings], scenario=scenario)
     live = await _live_anchor_quotes()
     sim = causal.simulate(req.scenario, shocks, live)
     sector_impact = {s["id"]: s["impact"] for s in sim.get("sectors", [])}
@@ -418,12 +426,16 @@ class ChatMessage(BaseModel):
 
 class ChatRequest(BaseModel):
     messages: List[ChatMessage] = Field(..., max_length=30)
+    code: Optional[str] = None
 
 
 @app.post("/api/chat")
 async def chat_endpoint(req: ChatRequest, request: Request):
     _limit(request, "chat", 15)
-    return await assistant.chat([m.model_dump() for m in req.messages])
+    return await assistant.chat([m.model_dump() for m in req.messages], req.code)
+
+
+assistant.HOOKS.update(overview=overview, stress=stress_core)
 
 
 # ---------------------------------------------------------------------------

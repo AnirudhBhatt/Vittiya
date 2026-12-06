@@ -7,7 +7,7 @@
     "api/index.py": {
       "includeFiles": "backend/**",
       "excludeFiles": "backend/.venv/**",
-      "maxDuration": 30
+      "maxDuration": 60
     }
   },
   "rewrites": [

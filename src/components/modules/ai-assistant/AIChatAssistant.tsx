@@ -1,7 +1,7 @@
-import { logHistory } from '../../../lib/sync';
+import { getSyncCode, logHistory } from '../../../lib/sync';
 import React, { useEffect, useRef, useState } from 'react';
-import { ArrowRight, Bot, Loader2, RefreshCw, Send, User, Wrench } from 'lucide-react';
-import { api } from '../../../services/api';
+import { ArrowRight, Bot, CheckCircle2, ChevronDown, Loader2, RefreshCw, Send, User, Wrench, XCircle } from 'lucide-react';
+import { api, type AgentStep } from '../../../services/api';
 import { useApi } from '../../../hooks/useApi';
 import { usePersistentState } from '../../../hooks/usePersistentState';
 
@@ -14,9 +14,35 @@ interface ChatMessage {
   tabName?: string | null;
   symbol?: string;
   tools?: string[];
+  steps?: AgentStep[];
+  elapsed?: number;
   notice?: string;
   error?: boolean;
 }
+
+const THINKING = ['Planning the research', 'Gathering live market data', 'Reading news and sources', 'Cross-checking the numbers', 'Writing the answer'];
+
+const AgentTrace: React.FC<{ steps: AgentStep[]; elapsed?: number }> = ({ steps, elapsed }) => {
+  const [open, setOpen] = useState(false);
+  return (
+    <div className="text-[11px]">
+      <button onClick={() => setOpen(!open)} className="flex items-center gap-1 text-[var(--text-secondary)] hover:text-brand">
+        <ChevronDown className={`w-3.5 h-3.5 transition-transform ${open ? 'rotate-180' : ''}`} />
+        Agent took {steps.length} step{steps.length === 1 ? '' : 's'}{elapsed ? ` in ${elapsed}s` : ''}
+      </button>
+      {open && (
+        <ol className="mt-1.5 space-y-1 pl-1">
+          {steps.map((s, i) => (
+            <li key={i} className="flex items-start gap-1.5">
+              {s.ok ? <CheckCircle2 className="w-3.5 h-3.5 text-up shrink-0 mt-px" /> : <XCircle className="w-3.5 h-3.5 text-down shrink-0 mt-px" />}
+              <span><span className="font-medium text-[var(--text-primary)]">{s.label}</span>{s.detail ? <span className="text-[var(--text-muted)]"> · {s.detail}</span> : null} <span className="text-[var(--text-muted)]">({s.seconds}s)</span></span>
+            </li>
+          ))}
+        </ol>
+      )}
+    </div>
+  );
+};
 
 interface Props {
   onNavigateTab: (tab: string) => void;
@@ -30,6 +56,10 @@ const SUGGESTIONS = [
   'Which IPOs are open right now and what is their GMP?',
   'SIP of ₹5,000 for 15 years at 12% — what will it grow to?',
   'Summarise today’s most important market news',
+  'I have ₹2,50,000 to invest. Help me diversify',
+  'Compare TCS, Infosys and HCL Tech and tell me which looks strongest',
+  'Which Indian IT stocks rose the most in the last session?',
+  'Stress test my holdings if the rupee falls 5%',
   'Explain how the RBI repo rate affects inflation, with sources',
   'How does the VITTIYA causal engine work?'
 ];
@@ -42,7 +72,13 @@ const TOOL_LABELS: Record<string, string> = {
   run_causal_simulation: 'Causal engine',
   get_ipos: 'IPO feed',
   calculate: 'Calculator',
-  search_web: 'Web lookup'
+  search_web: 'Web lookup',
+  market_overview: 'Market overview',
+  screen_stocks: 'Stock screener',
+  compare_stocks: 'Comparison',
+  stress_test_portfolio: 'Stress test',
+  get_my_portfolio: 'My portfolio',
+  plan_allocation: 'Allocation plan'
 };
 
 const WELCOME: ChatMessage = {
@@ -117,6 +153,13 @@ export const AIChatAssistant: React.FC<Props> = ({ onNavigateTab, onSelectStock 
   const endRef = useRef<HTMLDivElement>(null);
   const health = useApi(() => api.health(), []);
 
+  const [thinkStep, setThinkStep] = useState(0);
+  useEffect(() => {
+    if (!busy) return setThinkStep(0);
+    const t = setInterval(() => setThinkStep((n) => n + 1), 4000);
+    return () => clearInterval(t);
+  }, [busy]);
+
   useEffect(() => {
     endRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' });
   }, [messages, busy]);
@@ -134,7 +177,7 @@ export const AIChatAssistant: React.FC<Props> = ({ onNavigateTab, onSelectStock 
         .filter((m) => m.id !== 'welcome' && !m.error)
         .slice(-12)
         .map((m) => ({ role: m.role, content: m.content }));
-      const res = await api.chat(history);
+      const res = await api.chat(history, getSyncCode());
       logHistory('question', q, { tab: res.tab ?? null, tools: res.tools_used });
       setMessages((prev) => [
         ...prev,
@@ -147,6 +190,8 @@ export const AIChatAssistant: React.FC<Props> = ({ onNavigateTab, onSelectStock 
           tabName: res.tabName,
           symbol: res.symbol,
           tools: res.tools_used,
+          steps: res.steps,
+          elapsed: res.elapsed,
           notice: res.notice
         }
       ]);
@@ -173,9 +218,9 @@ export const AIChatAssistant: React.FC<Props> = ({ onNavigateTab, onSelectStock 
             <Bot className="w-5 h-5 text-white" />
           </div>
           <div className="min-w-0">
-            <h2 className="font-bold text-base">VITTIYA Assistant</h2>
+            <h2 className="font-bold text-base">VITTIYA Agent</h2>
             <p className="text-[11px] text-[var(--text-secondary)] truncate">
-              {health.data?.llm ? `Language model with live market tools` : 'Live-data tools mode'} · not investment advice
+              {health.data?.llm ? 'Autonomous research agent · plans, uses 14 live tools, cross-checks' : 'Live-data tools mode'} · not investment advice
             </p>
           </div>
         </div>
@@ -203,6 +248,7 @@ export const AIChatAssistant: React.FC<Props> = ({ onNavigateTab, onSelectStock 
             >
               {m.role === 'user' ? <p>{m.content}</p> : <Markdown text={m.content} />}
               {m.notice && <p className="text-[11px] text-[var(--warn)]">{m.notice}</p>}
+              {m.steps && m.steps.length > 0 && <AgentTrace steps={m.steps} elapsed={m.elapsed} />}
               {(m.tools?.length || m.tab) && (
                 <div className="flex flex-wrap items-center gap-1.5 pt-2 border-t border-[var(--border-color)]">
                   {Array.from(new Set(m.tools ?? [])).map((t) => (
@@ -223,7 +269,7 @@ export const AIChatAssistant: React.FC<Props> = ({ onNavigateTab, onSelectStock 
         ))}
         {busy && (
           <div className="flex items-center gap-2 text-xs text-[var(--text-secondary)] card-inner px-3 py-2 w-fit">
-            <Loader2 className="w-4 h-4 animate-spin text-brand" /> Fetching live data…
+            <Loader2 className="w-4 h-4 animate-spin text-brand" /> {THINKING[Math.min(thinkStep, THINKING.length - 1)]}…
           </div>
         )}
         <div ref={endRef} />

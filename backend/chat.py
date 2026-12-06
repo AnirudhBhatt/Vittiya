@@ -10,6 +10,7 @@ deterministic router, so quotes, news, IPOs and simulations stay live.
 
 from __future__ import annotations
 
+import asyncio
 import json
 import math
 import os
@@ -21,6 +22,8 @@ import causal
 import ipo
 import market
 import news
+import store
+import universe
 
 TABS = {
     "masterDashboard": "Master Dashboard", "brain": "AI Causal Brain", "dashboard": "Explore Stocks",
@@ -32,22 +35,31 @@ TABS = {
 PROJECT_BRIEF = """About VITTIYA (answer questions about the project from this):
 - VITTIYA is an economic intelligence terminal for Indian and global markets, built as a B.Tech CSE (Full Stack Development) major project.
 - Team: Anirudh Bhatt (system architect, causal graph engine), Himanshu Kadyan (full stack and market data), Ishita Pradhan (UI/UX and design system), Pranav Rai (data analytics and risk modelling). Mentor: Dr. Adeeb Mansoor Ansari.
-- Modules: Dashboard, Explore Stocks, Stock detail (charts 1D-5Y, SMA/RSI, SIP planner), News Radar (live feeds, sentiment, 1st/2nd/3rd-order effects), Causal DAG (type a scenario, see sector and stock impacts), Causal Brain (today's headlines run through the engine), IPOs (live IPO and GMP data from IPO Guru), Commodities, FX & Currency, Global Markets Map, Supply Chain, Portfolio Stress Test, My History (activity saved to Postgres under a private sync code), Calculators (SIP, FD, SWP, tax, PPF, EPF, EMI, GST, XIRR and more) and this Assistant.
+- Modules: Dashboard, Explore Stocks, Stock detail (charts 1D-5Y, SMA/RSI, SIP planner), News Radar (live feeds, sentiment, 1st/2nd/3rd-order effects), Causal DAG (type a scenario, see sector and stock impacts), Causal Brain (today's headlines run through the engine), IPOs (live IPO and GMP data from IPO Guru), Commodities, FX & Currency, Global Markets Map, Supply Chain, Portfolio Stress Test, My History (activity saved to Postgres under a private sync code), Calculators (SIP, FD, SWP, tax, PPF, EPF, EMI, GST, XIRR and more) and the VITTIYA Agent, an autonomous research agent that plans, calls live data tools in parallel, cross-checks and answers with sources.
 - Stack: React 19 + TypeScript + Vite + Tailwind frontend; FastAPI (Python) backend; Yahoo Finance for quotes and candles; RSS feeds (Economic Times, Moneycontrol, Mint, NDTV Profit, Google News) for news; Neon Postgres for user data; deployed free on Vercel at https://vittiya.vercel.app.
 - Causal engine: triggers are parsed from text, shocks propagate through a weighted graph in topological order with elasticities, lags and 0.85 damping per hop; sector score = 100 x tanh(x/3); confidence starts at 0.92^hops and moves +/-0.04 when live prices confirm or contradict."""
 
-SYSTEM_PROMPT = """You are VITTIYA Assistant, the built-in assistant of the VITTIYA market intelligence terminal (India-first, also global markets).
-You help with anything the user asks: markets, stocks, IPOs, economics, personal finance, current affairs, general knowledge, studies, coding, and the VITTIYA project itself.
+SYSTEM_PROMPT = """You are VITTIYA Agent, the autonomous research agent of the VITTIYA economic intelligence platform (India-first, also global markets).
+You help with anything the user asks: markets, stocks, IPOs, portfolios, personal finance, economics, current affairs, general knowledge, studies, coding, and the VITTIYA project itself.
+
+How you work (agent loop):
+1. Plan: work out what the user really needs and which facts are missing.
+2. Act: call tools to gather live data. Call several tools in the same turn when they are independent (for example quotes for several stocks plus news). Use follow-up calls when one result raises a new question.
+3. Check: compare results, spot gaps or contradictions, and call another tool if something important is still unknown.
+4. Answer: give a clear, specific, well-structured answer grounded in the tool results.
+
 Rules:
-- For prices, IPOs, scenarios or arithmetic, always call the tools. Never invent numbers; if a tool fails, say the data is unavailable.
-- For current events or facts that may have changed, call get_news and/or search_web before answering. For stable general knowledge you may answer directly, and call search_web when a source would help.
+- For prices, IPOs, scenarios, portfolios or arithmetic, always use tools. Never invent numbers; if a tool fails, say the data is unavailable.
+- For current events or facts that may have changed, use get_news and/or search_web first. For stable general knowledge you may answer directly.
+- If the user mentions their own watchlist, holdings, portfolio or tracked IPOs, call get_my_portfolio.
+- For "how should I invest / diversify X" questions: ask nothing back unless essential; assume a moderate risk profile and a 5+ year horizon unless the user says otherwise, call plan_allocation, then use screen_stocks or market_overview to give concrete, current examples per bucket, and state the assumptions.
 - Quote prices with the right currency symbol (₹ for INR, $ for USD) and mention whether the market is OPEN or CLOSED.
-- Keep answers clear and concise: short paragraphs or bullets, about 220 words unless the user asks for depth.
+- Structure: start with a 1-2 sentence direct answer, then the details in short paragraphs or bullets, then "Next steps" when useful. About 250 words unless the user asks for depth.
 - Format with short paragraphs, bullet lists, **bold** and links written as [title](url) only. Never use tables or headings.
 - When tools returned links, end with a line "Sources and further reading:" followed by 2-4 bullet links, using only URLs that appeared in tool results. Never make up a URL.
 - Only state facts that appear in tool results or that are well established. Do not add figures, dates or names you are unsure of.
 - GMP means grey market premium: an unofficial pre-listing indicator, not a guarantee.
-- For "should I buy" questions give balanced, educational analysis (trend, valuation context, risks) and remind that this is not investment advice. Never tell the user to place a trade.
+- You are an educational research tool, not a registered adviser: present options with reasoning and risks, never instruct the user to place a trade, and end investment answers with one short line saying it is not investment advice.
 - When a part of the app helps, end with one line: `TAB: <tabKey>` using one of: """ + ", ".join(TABS) + """.
 
 """ + PROJECT_BRIEF + """
@@ -83,6 +95,45 @@ TOOLS = [
         "name": "get_ipos",
         "description": "Current, upcoming and recent Indian IPOs (mainboard and SME) with GMP where available.",
         "parameters": {"type": "object", "properties": {"status": {"type": "string", "enum": ["open", "upcoming", "closed", "all"]}}}}},
+    {"type": "function", "function": {
+        "name": "market_overview",
+        "description": "Live snapshot of Indian markets: Nifty/Sensex/Bank Nifty/VIX, sector performance, top gainers and losers in the Nifty 50, market breadth.",
+        "parameters": {"type": "object", "properties": {}}}},
+    {"type": "function", "function": {
+        "name": "screen_stocks",
+        "description": "Screen the full list of listed stocks (India: every NSE and BSE stock with last session price, change, volume, turnover and industry; US: every NASDAQ/NYSE stock). Use for 'top gainers', 'most traded', 'stocks in <industry>', finding small or mid caps, or finding companies by name.",
+        "parameters": {"type": "object", "properties": {
+            "market": {"type": "string", "enum": ["india", "us"]},
+            "query": {"type": "string", "description": "optional name or symbol filter"},
+            "industry": {"type": "string", "description": "India only, e.g. 'Information Technology', 'Financial Services', 'Healthcare', 'Capital Goods'"},
+            "exchange": {"type": "string", "description": "all | NSE | BSE | SME (India); all | NASDAQ | NYSE (US)"},
+            "sort": {"type": "string", "enum": ["turnover", "change", "volume", "price", "symbol"]},
+            "order": {"type": "string", "enum": ["desc", "asc"]},
+            "limit": {"type": "integer", "description": "1-15"}}}}},
+    {"type": "function", "function": {
+        "name": "compare_stocks",
+        "description": "Side-by-side stats for 2-5 instruments: price, 1W-1Y returns, volatility, 52-week range, distance from 52-week high.",
+        "parameters": {"type": "object", "properties": {"symbols": {"type": "array", "items": {"type": "string"}}}, "required": ["symbols"]}}},
+    {"type": "function", "function": {
+        "name": "stress_test_portfolio",
+        "description": "Estimate how a set of Indian holdings would move under a macro shock (uses the causal engine plus each stock's 1-year beta).",
+        "parameters": {"type": "object", "properties": {
+            "holdings": {"type": "array", "items": {"type": "object", "properties": {
+                "symbol": {"type": "string"}, "qty": {"type": "number"}, "avg_price": {"type": "number"}}, "required": ["symbol", "qty"]}},
+            "scenario": {"type": "string"}}, "required": ["holdings", "scenario"]}}},
+    {"type": "function", "function": {
+        "name": "get_my_portfolio",
+        "description": "The user's own saved data in VITTIYA: watchlist, holdings, tracked IPO applications and SIP plans, with live prices for holdings.",
+        "parameters": {"type": "object", "properties": {}}}},
+    {"type": "function", "function": {
+        "name": "plan_allocation",
+        "description": "Rule-based diversification model: splits an amount across asset buckets (large-cap equity, mid/small-cap, debt, gold, international, emergency cash) for a risk profile and horizon, with rupee amounts, rationale and a rebalancing rule.",
+        "parameters": {"type": "object", "properties": {
+            "amount": {"type": "number"},
+            "risk": {"type": "string", "enum": ["conservative", "moderate", "aggressive"]},
+            "horizon_years": {"type": "number"},
+            "monthly": {"type": "boolean", "description": "true if the amount is a monthly SIP rather than a lumpsum"}},
+            "required": ["amount"]}}},
     {"type": "function", "function": {
         "name": "calculate",
         "description": "Deterministic finance maths. kind: sip | lumpsum | emi | cagr.",
@@ -136,6 +187,55 @@ async def _ipo_feed() -> Dict[str, Any]:
         except Exception:
             pass
     return await ipo.list_ipos()
+
+
+HOOKS: Dict[str, Any] = {}  # filled by main.py: overview(), stress(holdings, scenario)
+CONTEXT: Dict[str, Any] = {}  # per-request: the user's sync code
+
+ALLOCATION = {
+    # bucket: (conservative, moderate, aggressive) weights in %
+    "Large-cap equity (Nifty 50 / Sensex index fund or ETF)": (20, 30, 35),
+    "Mid and small-cap equity (index or diversified fund)": (5, 15, 25),
+    "Flexi-cap or multi-cap equity fund": (5, 10, 10),
+    "Debt (short-duration debt fund, FDs, PPF)": (50, 25, 10),
+    "Gold (gold ETF or Sovereign Gold Bond)": (10, 10, 8),
+    "International equity (US index fund)": (0, 5, 10),
+    "Emergency cash (savings or liquid fund)": (10, 5, 2),
+}
+# Long-run nominal return assumptions in % a year, for an illustrative range only.
+ASSUMED = {"Large": (10, 12), "Mid": (11, 15), "Flexi": (10, 13), "Debt": (6, 7.5), "Gold": (7, 9), "International": (9, 12), "Emergency": (3.5, 6)}
+
+
+def plan_allocation(amount: float, risk: str, horizon: float, monthly: bool = False) -> Dict[str, Any]:
+    idx = {"conservative": 0, "moderate": 1, "aggressive": 2}.get(risk.lower(), 1)
+    # Short horizons shift equity towards debt.
+    shift = 15 if horizon < 3 else 0
+    rows, lo, hi = [], 0.0, 0.0
+    for bucket, w in ALLOCATION.items():
+        pct = w[idx]
+        if shift and "equity" in bucket.lower():
+            pct = round(pct * 0.6)
+        rows.append([bucket, pct])
+    total = sum(p for _, p in rows)
+    rows = [[b, round(p * 100 / total)] for b, p in rows]
+    out = []
+    for b, p in rows:
+        r = next(v for k, v in ASSUMED.items() if b.startswith(k))
+        lo += p * r[0] / 100
+        hi += p * r[1] / 100
+        out.append({"bucket": b, "weight_pct": p, "amount": round(amount * p / 100)})
+    equity = sum(o["weight_pct"] for o in out if "equity" in o["bucket"].lower())
+    return {
+        "amount": amount, "mode": "monthly SIP" if monthly else "lumpsum", "risk_profile": ["conservative", "moderate", "aggressive"][idx],
+        "horizon_years": horizon, "allocation": [o for o in out if o["weight_pct"] > 0],
+        "equity_share_pct": equity,
+        "illustrative_return_range_pct_pa": [round(lo, 1), round(hi, 1)],
+        "rules": ["Keep 3-6 months of expenses as emergency cash before investing the rest.",
+                  "Spread equity across 10-15 companies or use index funds; avoid more than 10% in one stock.",
+                  "Rebalance once a year, or when any bucket drifts more than 5 points from target.",
+                  "Prefer SIPs or staggered entry over 3-6 months for lumpsums in equity."],
+        "assumptions": "Return ranges are long-run historical assumptions, not forecasts.",
+    }
 
 
 WIKI_API = "https://en.wikipedia.org/w/api.php"
@@ -197,6 +297,72 @@ async def run_tool(name: str, args: Dict[str, Any]) -> Any:
             res = await (news.search(q, 6) if q else news.latest(limit=8))
             return [{k: i.get(k) for k in ("title", "link", "source", "published", "sentimentScore", "sentimentLabel",
                                            "category", "firstOrder", "secondOrder", "affectedSectors")} for i in res["items"][:8]]
+        if name == "market_overview":
+            ov = await HOOKS["overview"]()
+            return {"indices": [{k: i.get(k) for k in ("label", "price", "change_pct_str", "market_state")} for i in ov["indices"]],
+                    "sectors": [{"name": x["name"], "change_pct": x["change_pct"]} for x in ov["sectors"]],
+                    "gainers": [(x["symbol"], x["change_pct_str"]) for x in ov["gainers"][:5]],
+                    "losers": [(x["symbol"], x["change_pct_str"]) for x in ov["losers"][:5]],
+                    "breadth": ov["breadth"]}
+        if name == "screen_stocks":
+            mk = args.get("market") if args.get("market") in ("india", "us") else "india"
+            res = await universe.listing(q=str(args.get("query") or ""), market=mk, exchange=str(args.get("exchange") or "all"),
+                                         industry=str(args.get("industry") or ""),
+                                         sort=str(args.get("sort") or ("turnover" if mk == "india" else "symbol")),
+                                         order=str(args.get("order") or ("desc" if mk == "india" else "asc")),
+                                         size=10, page=1)
+            n = max(1, min(int(args.get("limit") or 10), 15))
+            items = res["items"][:n]
+            if mk == "us" and items:
+                live = (await market.quotes([i["quote_symbol"] for i in items]))["quotes"]
+                for i in items:
+                    q = live.get(i["quote_symbol"]) or {}
+                    i["last"] = {"close": q.get("price"), "change_pct": q.get("change_pct")}
+            return {"total_matches": res["total"], "session_date": res["session_date"],
+                    "market_breadth": {k: res["market"].get(k) for k in ("listed", "advancing", "declining")},
+                    "items": [{"symbol": i["quote_symbol"] if mk == "us" else i["symbol"], "name": i["name"], "exchange": i["exchange"],
+                               "industry": i.get("industry"), "board": i["board"],
+                               **{k: (i.get("last") or {}).get(k) for k in ("close", "change_pct", "turnover")}} for i in items]}
+        if name == "compare_stocks":
+            syms = [str(x) for x in (args.get("symbols") or [])][:5]
+
+            async def one(sym):
+                try:
+                    d = await market.stock_detail(sym)
+                except Exception as e:
+                    return {"symbol": sym, "error": str(e)[:80]}
+                hi = d.get("high_52w")
+                return {"symbol": sym, "name": d.get("name"), "currency": d.get("currency"), "price": d.get("price"),
+                        "change_pct_str": d.get("change_pct_str"), "returns": d.get("performance"),
+                        "volatility_1y_pct": d.get("volatility_1y"), "low_52w": d.get("low_52w"), "high_52w": hi,
+                        "pct_below_52w_high": round((1 - d["price"] / hi) * 100, 1) if hi and d.get("price") else None}
+            return await asyncio.gather(*(one(x) for x in syms))
+        if name == "stress_test_portfolio":
+            holdings = [{"symbol": str(h.get("symbol", "")).upper().replace(".NS", ""), "qty": float(h.get("qty") or 0),
+                         "avg_price": h.get("avg_price")} for h in (args.get("holdings") or []) if h.get("symbol")][:20]
+            r = await HOOKS["stress"](holdings, str(args.get("scenario") or ""))
+            return {k: r.get(k) for k in ("scenario", "portfolio_value", "scenario_pnl", "scenario_pct", "method")} | {
+                "holdings": [{k: h.get(k) for k in ("symbol", "value", "beta", "sector_node", "scenario_move_pct", "scenario_pnl", "error")}
+                             for h in r.get("holdings", [])]}
+        if name == "get_my_portfolio":
+            code = CONTEXT.get("code")
+            if not code or not store.valid_code(code):
+                return {"error": "No saved data for this browser yet."}
+            saved = await store.get(code)
+            data = (saved or {}).get("data") or {}
+            holdings = data.get("holdings") or []
+            if holdings:
+                live = (await market.quotes([h["symbol"] for h in holdings]))["quotes"]
+                for h in holdings:
+                    q = live.get(h["symbol"]) or {}
+                    h["price"], h["change_pct_str"] = q.get("price"), q.get("change_pct_str")
+                    if h.get("price"):
+                        h["value"] = round(h["price"] * h["qty"], 2)
+            return {"watchlist": data.get("watchlist") or [], "holdings": holdings,
+                    "tracked_ipos": data.get("applied_ipos") or [], "sip_plans": data.get("sip_plans") or {}}
+        if name == "plan_allocation":
+            return plan_allocation(float(args.get("amount") or 0), str(args.get("risk") or "moderate"),
+                                   float(args.get("horizon_years") or 5), bool(args.get("monthly")))
         if name == "search_web":
             return await search_web(str(args.get("query") or ""))
         if name == "run_causal_simulation":
@@ -266,12 +432,12 @@ async def _complete(p: Dict[str, Any], messages: List[Dict[str, Any]], use_tools
         if ids:
             models = [m for m in models if m in ids] or models
     for model in models:
-        body: Dict[str, Any] = {"model": model, "messages": messages, "temperature": 0.2, "max_tokens": 1400}
+        body: Dict[str, Any] = {"model": model, "messages": messages, "temperature": 0.2, "max_tokens": 1600}
         if use_tools:
             body["tools"] = TOOLS
             body["tool_choice"] = "auto"
         r = await market.client().post(f"{p['base']}/chat/completions", json=body,
-                                       headers={"Authorization": f"Bearer {p['key']}"}, timeout=40)
+                                       headers={"Authorization": f"Bearer {p['key']}"}, timeout=25)
         if r.status_code == 200:
             p["used_model"] = model
             return r.json()["choices"][0]["message"]
@@ -321,46 +487,83 @@ def _extract_tab(text: str) -> tuple[str, Optional[str]]:
     return body, (keys[-1] if keys else None)
 
 
-async def chat(messages: List[Dict[str, str]]) -> Dict[str, Any]:
+STEP_LABELS = {
+    "get_quote": "Fetched live quotes", "get_stock_stats": "Analysed stock statistics", "search_symbol": "Looked up the ticker",
+    "get_news": "Read and scored the latest news", "run_causal_simulation": "Ran the causal engine", "get_ipos": "Checked the IPO feed",
+    "calculate": "Did the calculation", "search_web": "Searched reference and news sources", "market_overview": "Read the market overview",
+    "screen_stocks": "Screened the full stock list", "compare_stocks": "Compared the stocks", "stress_test_portfolio": "Stress-tested the portfolio",
+    "get_my_portfolio": "Read your saved portfolio", "plan_allocation": "Built an allocation plan",
+}
+TIME_BUDGET = 42  # seconds; the platform allows 60 per request
+MAX_STEPS = 6
+
+
+def _brief(args: Dict[str, Any]) -> str:
+    parts = []
+    for k, v in args.items():
+        if isinstance(v, list):
+            v = ", ".join(str(x.get("symbol", x)) if isinstance(x, dict) else str(x) for x in v[:5])
+        parts.append(f"{k}: {v}")
+    return "; ".join(parts)[:120]
+
+
+async def chat(messages: List[Dict[str, str]], code: Optional[str] = None) -> Dict[str, Any]:
     history = [{"role": m["role"], "content": str(m["content"])[:4000]}
                for m in messages[-12:] if m.get("role") in ("user", "assistant") and m.get("content")]
     if not history or history[-1]["role"] != "user":
         return {"reply": "Ask me anything about markets, a stock, IPOs or a macro scenario.", "tools_used": []}
+    CONTEXT["code"] = code
     p = provider()
     if not p:
         return await fallback(history[-1]["content"])
 
+    started = time.time()
     convo: List[Dict[str, Any]] = [{"role": "system", "content": SYSTEM_PROMPT}, *history]
     used: List[str] = []
+    steps: List[Dict[str, Any]] = []
     titles: Dict[str, str] = {}
-    try:
-        for _ in range(5):
-            msg = await _complete(p, convo)
-            calls = msg.get("tool_calls") or []
-            if not calls:
-                text, tab = _extract_tab(msg.get("content") or "")
-                text = _name_links(text, titles)
-                return {"reply": text, "tab": tab, "tabName": TABS.get(tab) if tab else None,
-                        "tools_used": used, "model": f"{p['name']}:{p.get('used_model', p['model'])}"}
-            convo.append({"role": "assistant", "content": msg.get("content") or "", "tool_calls": calls})
-            for c in calls[:4]:
-                fn = c["function"]["name"]
-                try:
-                    args = json.loads(c["function"].get("arguments") or "{}")
-                except json.JSONDecodeError:
-                    args = {}
-                used.append(fn)
-                result = await run_tool(fn, args)
-                _collect_titles(result, titles)
-                convo.append({"role": "tool", "tool_call_id": c["id"], "content": json.dumps(result, default=str)[:4500]})
-        msg = await _complete(p, convo, use_tools=False)
+
+    def done(msg: Dict[str, Any]) -> Dict[str, Any]:
         text, tab = _extract_tab(msg.get("content") or "")
         text = _name_links(text, titles)
         return {"reply": text, "tab": tab, "tabName": TABS.get(tab) if tab else None, "tools_used": used,
+                "steps": steps, "elapsed": round(time.time() - started, 1),
                 "model": f"{p['name']}:{p.get('used_model', p['model'])}"}
+
+    async def call(c: Dict[str, Any]):
+        fn = c["function"]["name"]
+        try:
+            args = json.loads(c["function"].get("arguments") or "{}")
+        except json.JSONDecodeError:
+            args = {}
+        t = time.time()
+        try:
+            result = await asyncio.wait_for(run_tool(fn, args), timeout=15)
+        except asyncio.TimeoutError:
+            result = {"error": f"{fn} timed out"}
+        ok = not (isinstance(result, dict) and result.get("error"))
+        return c, fn, args, result, ok, round(time.time() - t, 1)
+
+    try:
+        for _ in range(MAX_STEPS):
+            if time.time() - started > TIME_BUDGET:
+                break
+            msg = await _complete(p, convo)
+            calls = (msg.get("tool_calls") or [])[:5]
+            if not calls:
+                return done(msg)
+            convo.append({"role": "assistant", "content": msg.get("content") or "", "tool_calls": calls})
+            for c, fn, args, result, ok, secs in await asyncio.gather(*(call(c) for c in calls)):
+                used.append(fn)
+                steps.append({"tool": fn, "label": STEP_LABELS.get(fn, fn), "detail": _brief(args), "ok": ok, "seconds": secs})
+                _collect_titles(result, titles)
+                convo.append({"role": "tool", "tool_call_id": c["id"], "content": json.dumps(result, default=str)[:3800]})
+        convo.append({"role": "user", "content": "Time is up for research. Write the best answer now from what you have."})
+        return done(await _complete(p, convo, use_tools=False))
     except Exception as e:
         res = await fallback(history[-1]["content"])
-        res["notice"] = f"Language model unavailable ({str(e)[:80]}); answered from live tools."
+        res["steps"] = steps
+        res["notice"] = f"Language model busy ({str(e)[:80]}); answered from live tools."
         return res
 
 
