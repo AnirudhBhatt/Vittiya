@@ -1,327 +1,273 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
-  ReactFlow,
-  Controls,
   Background,
-  useNodesState,
-  useEdgesState,
-  type Node,
-  type Edge,
-  Position,
+  Controls,
   Handle,
-  MarkerType
+  MarkerType,
+  Position,
+  ReactFlow,
+  type Edge,
+  type Node,
+  type NodeProps
 } from '@xyflow/react';
-import { PRESET_SCENARIOS, type CausalScenario } from '../../../data/mockData';
-import { Layers, TrendingUp, TrendingDown, ShieldCheck, Zap, Info, Calculator, X } from 'lucide-react';
+import { Calculator, Loader2, Network, Play, ShieldCheck, TrendingDown, TrendingUp, X } from 'lucide-react';
+import { api, type SimNode, type Simulation } from '../../../services/api';
+import { useApi } from '../../../hooks/useApi';
+import { ErrorState, Modal, SectionHeader } from '../../ui';
 
-interface CausalGraphFlowProps {
-  activeScenarioId: string;
-  onScenarioChange: (scenarioId: string) => void;
+interface Props {
+  initialQuery?: string;
+  onSelectStock: (symbol: string) => void;
 }
 
-const CustomNode = ({ data }: { data: any }) => {
-  const getNodeColor = (type: string, direction: 'UP' | 'DOWN' | 'NEUTRAL') => {
-    switch (type) {
-      case 'event':
-        return 'border-amber-500/40 bg-amber-500/10 text-amber-300 shadow-amber-500/10';
-      case 'policy':
-        return 'border-blue-500/40 bg-blue-500/10 text-blue-300 shadow-blue-500/10';
-      case 'commodity':
-        return 'border-yellow-500/40 bg-yellow-500/10 text-yellow-300 shadow-yellow-500/10';
-      case 'industry':
-        return 'border-purple-500/40 bg-purple-500/10 text-purple-300 shadow-purple-500/10';
-      case 'opportunity':
-        return 'border-[#00D09C]/50 bg-[#00D09C]/10 text-[#00D09C] shadow-[#00D09C]/15';
-      case 'risk':
-      case 'portfolio':
-        return direction === 'UP' && type === 'portfolio'
-          ? 'border-[#00D09C]/50 bg-[#00D09C]/10 text-[#00D09C] shadow-[#00D09C]/15'
-          : 'border-red-500/50 bg-red-500/10 text-red-300 shadow-red-500/10';
-      default:
-        return 'border-cyan-500/40 bg-cyan-500/10 text-cyan-300 shadow-cyan-500/10';
+const PRESETS = [
+  'Red Sea escalation pushes crude oil to $110',
+  'RBI cuts repo rate by 50 bps',
+  'Weak monsoon and drought hit kharif crops',
+  'US Fed hikes rates, strong dollar',
+  'US tariffs on Indian exports escalate trade war',
+  'Taiwan semiconductor disruption',
+  'Union budget boosts infrastructure capex',
+  'China stimulus lifts steel and copper demand'
+];
+
+const TYPE_STYLE: Record<string, string> = {
+  event: 'border-amber-500/50 bg-amber-500/10',
+  policy: 'border-sky-500/50 bg-sky-500/10',
+  commodity: 'border-yellow-500/50 bg-yellow-500/10',
+  opportunity: 'border-[var(--up)] bg-[color-mix(in_srgb,var(--up)_12%,transparent)]',
+  risk: 'border-[var(--down)] bg-[color-mix(in_srgb,var(--down)_12%,transparent)]',
+  industry: 'border-indigo-500/50 bg-indigo-500/10'
+};
+
+type FlowData = SimNode & Record<string, unknown>;
+
+const CausalNode = ({ data }: NodeProps<Node<FlowData>>) => (
+  <div className={`px-3.5 py-2.5 rounded-2xl border w-[220px] bg-[var(--card-bg)] shadow-lg ${TYPE_STYLE[data.type] ?? TYPE_STYLE.industry}`}>
+    <Handle type="target" position={Position.Left} className="!bg-[var(--brand)] !w-2 !h-2" />
+    <div className="flex items-center justify-between text-[9px] uppercase font-bold tracking-wider text-[var(--text-secondary)]">
+      <span>{data.type}</span>
+      <span className="flex items-center gap-0.5"><ShieldCheck className="w-3 h-3" />{data.confidence}%</span>
+    </div>
+    <div className="text-xs font-semibold leading-snug mt-1 text-[var(--text-primary)]">{data.label}</div>
+    <div className="flex items-center justify-between text-[11px] mt-1.5 pt-1.5 border-t border-[var(--border-color)]">
+      <span className="text-[var(--text-muted)] truncate max-w-[130px]" title={data.description}>{data.description}</span>
+      <span className={`font-bold flex items-center ${data.impact > 0 ? 'text-up' : 'text-down'}`}>
+        {data.impact > 0 ? <TrendingUp className="w-3 h-3 mr-0.5" /> : <TrendingDown className="w-3 h-3 mr-0.5" />}
+        {data.impact > 0 ? '+' : ''}{data.impact.toFixed(2)}
+      </span>
+    </div>
+    <Handle type="source" position={Position.Right} className="!bg-[var(--brand)] !w-2 !h-2" />
+  </div>
+);
+
+const nodeTypes = { causal: CausalNode };
+
+const ScoreCard: React.FC<{ label: string; value: number; tone: string; onClick: () => void }> = ({ label, value, tone, onClick }) => (
+  <button onClick={onClick} className="card-inner p-3 text-left hover:border-[var(--brand)] transition-colors group">
+    <div className="text-[10px] uppercase tracking-wider text-[var(--text-muted)] font-semibold flex items-center justify-between">
+      {label} <Calculator className="w-3 h-3 opacity-0 group-hover:opacity-100" />
+    </div>
+    <div className={`text-2xl font-bold tabular-nums ${tone}`}>{value}</div>
+    <div className="h-1 rounded-full bg-[var(--border-color)] mt-1.5 overflow-hidden">
+      <div className={`h-full ${tone === 'text-down' ? 'bg-[var(--down)]' : tone === 'text-up' ? 'bg-[var(--up)]' : 'bg-[var(--brand)]'}`} style={{ width: `${value}%` }} />
+    </div>
+  </button>
+);
+
+export const CausalGraphFlow: React.FC<Props> = ({ initialQuery, onSelectStock }) => {
+  const [query, setQuery] = useState(initialQuery || PRESETS[0]);
+  const [sim, setSim] = useState<Simulation | null>(null);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [selected, setSelected] = useState<SimNode | null>(null);
+  const [showFormula, setShowFormula] = useState(false);
+  const live = useApi(() => api.liveScenarios(), []);
+
+  const run = async (q: string) => {
+    setQuery(q);
+    setLoading(true);
+    setError(null);
+    setSelected(null);
+    try {
+      setSim(await api.simulate(q));
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setLoading(false);
     }
   };
 
-  return (
-    <div className={`px-4 py-3 rounded-2xl border backdrop-blur-xl shadow-2xl min-w-[190px] max-w-[230px] transition-all hover:scale-105 ${getNodeColor(data.type, data.impactDirection)}`}>
-      <Handle type="target" position={Position.Left} className="w-3 h-3 !bg-[#00D09C] border-2 border-white" />
-      
-      <div className="flex items-center justify-between gap-2 mb-1.5">
-        <span className="text-[10px] uppercase font-bold tracking-wider font-mono px-2 py-0.5 rounded-full bg-black/40 border border-white/10 text-slate-200">
-          {data.type}
-        </span>
-        <div className="flex items-center space-x-1 text-[10px] font-mono text-slate-300">
-          <ShieldCheck className="w-3 h-3 opacity-80" />
-          <span>{data.confidence}%</span>
-        </div>
-      </div>
+  useEffect(() => {
+    run(initialQuery || PRESETS[0]);
+  }, [initialQuery]);
 
-      <div className="font-bold text-xs text-white leading-snug mb-1.5">
-        {data.label}
-      </div>
-
-      <div className="flex items-center justify-between text-[11px] font-mono pt-1.5 border-t border-white/10">
-        <span className="text-slate-400">Impact:</span>
-        <span className={`font-bold flex items-center ${data.impactDirection === 'UP' ? 'text-[#00D09C]' : data.impactDirection === 'DOWN' ? 'text-red-400' : 'text-slate-400'}`}>
-          {data.impactDirection === 'UP' ? <TrendingUp className="w-3 h-3 mr-0.5" /> : data.impactDirection === 'DOWN' ? <TrendingDown className="w-3 h-3 mr-0.5" /> : null}
-          {data.impactDirection}
-        </span>
-      </div>
-
-      <Handle type="source" position={Position.Right} className="w-3 h-3 !bg-[#00D09C] border-2 border-white" />
-    </div>
+  const nodes: Node<FlowData>[] = useMemo(
+    () =>
+      (sim?.nodes ?? []).map((n) => ({
+        id: n.id,
+        type: 'causal',
+        position: { x: n.x, y: n.y },
+        data: n as FlowData
+      })),
+    [sim]
   );
-};
 
-export const CausalGraphFlow: React.FC<CausalGraphFlowProps> = ({ activeScenarioId, onScenarioChange }) => {
-  const currentScenario = useMemo(() => {
-    return PRESET_SCENARIOS.find((s) => s.id === activeScenarioId) || PRESET_SCENARIOS[0];
-  }, [activeScenarioId]);
+  const edges: Edge[] = useMemo(
+    () =>
+      (sim?.edges ?? []).map((e) => {
+        const color = e.weight >= 0 ? 'var(--up)' : 'var(--down)';
+        return {
+          id: e.id,
+          source: e.source,
+          target: e.target,
+          label: e.label,
+          animated: Math.abs(e.weight) > 0.3,
+          style: { stroke: color, strokeWidth: 1 + Math.min(3, Math.abs(e.weight) * 3) },
+          labelStyle: { fill: 'var(--text-secondary)', fontSize: 10 },
+          labelBgStyle: { fill: 'var(--card-bg)' },
+          markerEnd: { type: MarkerType.ArrowClosed, color }
+        };
+      }),
+    [sim]
+  );
 
-  const [selectedNode, setSelectedNode] = useState<any>(null);
-  const [activeScoreModal, setActiveScoreModal] = useState<'IMPACT' | 'OPPORTUNITY' | 'RISK' | null>(null);
-  const nodeTypes = useMemo(() => ({ custom: CustomNode }), []);
-
-  const initialNodes: Node[] = useMemo(() => {
-    return currentScenario.nodes.map((node: any) => ({
-      id: node.id,
-      type: 'custom',
-      position: { x: node.x, y: node.y },
-      data: {
-        id: node.id,
-        label: node.label,
-        type: node.type,
-        impactDirection: node.impactDirection,
-        confidence: node.confidence,
-        description: node.description
-      }
-    }));
-  }, [currentScenario]);
-
-  const initialEdges: Edge[] = useMemo(() => {
-    return currentScenario.edges.map((edge: any) => ({
-      id: edge.id,
-      source: edge.source,
-      target: edge.target,
-      label: edge.label,
-      animated: true,
-      style: { stroke: '#00D09C', strokeWidth: 2.5 },
-      labelStyle: { fill: '#94A3B8', fontSize: 10, fontFamily: 'JetBrains Mono', fontWeight: 600 },
-      labelBgStyle: { fill: '#121827', fillOpacity: 0.95 },
-      markerEnd: { type: MarkerType.ArrowClosed, color: '#00D09C' }
-    }));
-  }, [currentScenario]);
-
-  const [nodes, setNodes, onNodesChange] = useNodesState(initialNodes);
-  const [edges, setEdges, onEdgesChange] = useEdgesState(initialEdges);
-
-  React.useEffect(() => {
-    setNodes(initialNodes);
-    setEdges(initialEdges);
-    setSelectedNode(null);
-  }, [currentScenario, initialNodes, initialEdges, setNodes, setEdges]);
-
-  const onNodeClick = (_: React.MouseEvent, node: Node) => {
-    setSelectedNode(node.data);
-  };
+  const s = sim?.scores;
 
   return (
-    <div className="flex flex-col h-full groww-card overflow-hidden">
-      {/* Header Bar & Groww Pill Scenario Buttons */}
-      <div className="p-5 border-b border-slate-800 bg-[#121827]/90 flex flex-col md:flex-row md:items-center justify-between gap-4">
-        <div>
-          <div className="flex items-center space-x-2">
-            <Zap className="w-5 h-5 text-[#00D09C]" />
-            <h2 className="text-sm font-bold text-white font-sans uppercase tracking-wider">AI Causal Engine Visualizer</h2>
-            <span className="text-[10px] px-2.5 py-0.5 rounded-full bg-[#00D09C]/15 text-[#00D09C] border border-[#00D09C]/30 font-bold font-mono">
-              Graph DAG
-            </span>
-          </div>
-          <p className="text-xs text-slate-400 mt-1">{currentScenario.summary}</p>
-        </div>
-
-        {/* Scenario Pill Buttons */}
-        <div className="flex items-center space-x-2 overflow-x-auto scrollbar-none pb-1 md:pb-0">
-          {PRESET_SCENARIOS.map((scen: CausalScenario) => (
-            <button
-              key={scen.id}
-              onClick={() => onScenarioChange(scen.id)}
-              className={`groww-pill-tab flex items-center space-x-1.5 text-xs whitespace-nowrap ${
-                activeScenarioId === scen.id ? 'groww-pill-tab-active' : 'groww-pill-tab-inactive'
-              }`}
-            >
-              <Layers className="w-3.5 h-3.5" />
-              <span>{scen.title}</span>
-            </button>
+    <div className="space-y-5 fade-up">
+      <div className="groww-card p-5 sm:p-6 space-y-4">
+        <SectionHeader
+          icon={<Network className="w-5 h-5" />}
+          title="Causal DAG Visualizer"
+          subtitle="Describe a macro event; the engine propagates the shock through a weighted graph of 50+ drivers and listed sectors, anchored to live prices."
+        />
+        <form
+          className="flex flex-col sm:flex-row gap-2"
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (query.trim()) run(query.trim());
+          }}
+        >
+          <input className="input flex-1" value={query} onChange={(e) => setQuery(e.target.value)} placeholder="e.g. 'crude oil spikes to $110', 'RBI cuts repo 25 bps'" maxLength={300} />
+          <button className="groww-btn-primary flex items-center justify-center gap-1.5" disabled={loading}>
+            {loading ? <Loader2 className="w-4 h-4 animate-spin" /> : <Play className="w-4 h-4" />} Simulate
+          </button>
+        </form>
+        <div className="flex gap-1.5 overflow-x-auto scrollbar-none">
+          {PRESETS.map((p) => (
+            <button key={p} onClick={() => run(p)} className="chip py-1 px-2.5 hover:text-[var(--text-primary)] hover:border-[var(--brand)]">{p}</button>
           ))}
         </div>
+        {live.data && live.data.scenarios.length > 0 && (
+          <div className="space-y-1.5">
+            <div className="text-[10px] uppercase tracking-wider font-bold text-[var(--text-muted)]">From today’s headlines</div>
+            <div className="flex gap-1.5 overflow-x-auto scrollbar-none">
+              {live.data.scenarios.map((sc) => (
+                <button key={sc.headline} onClick={() => run(sc.headline)} className="chip shrink-0 py-1 px-2.5 w-[240px] sm:w-[300px] hover:text-[var(--text-primary)] hover:border-[var(--brand)]" title={sc.headline}>
+                  <span className="truncate">{sc.headline}</span>
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
       </div>
 
-      {/* Main Canvas Area */}
-      <div className="relative flex-1 min-h-[480px] bg-[#0A0E1A]">
-        <ReactFlow
-          nodes={nodes}
-          edges={edges}
-          onNodesChange={onNodesChange}
-          onEdgesChange={onEdgesChange}
-          onNodeClick={onNodeClick}
-          nodeTypes={nodeTypes}
-          fitView
-          attributionPosition="bottom-right"
-        >
-          <Background color="#1E293B" gap={28} size={1} />
-          <Controls />
-        </ReactFlow>
-
-        {/* Floating Interactive Score Badges */}
-        <div className="absolute top-4 left-4 groww-card p-3.5 flex items-center space-x-6 text-xs font-mono backdrop-blur-xl border border-slate-800 shadow-2xl z-10">
-          <button
-            onClick={() => setActiveScoreModal('IMPACT')}
-            className="text-left group hover:opacity-80 transition-all cursor-pointer"
-          >
-            <div className="text-slate-400 text-[10px] uppercase font-bold flex items-center space-x-1">
-              <span>IMPACT SCORE</span>
-              <Info className="w-3 h-3 text-amber-400" />
-            </div>
-            <div className="text-amber-400 font-bold text-base group-hover:scale-105 transition-all">
-              {currentScenario.impactScore}/100
-            </div>
-          </button>
-
-          <button
-            onClick={() => setActiveScoreModal('OPPORTUNITY')}
-            className="border-l border-slate-800 pl-5 text-left group hover:opacity-80 transition-all cursor-pointer"
-          >
-            <div className="text-slate-400 text-[10px] uppercase font-bold flex items-center space-x-1">
-              <span>OPPORTUNITY SCORE</span>
-              <Info className="w-3 h-3 text-[#00D09C]" />
-            </div>
-            <div className="text-[#00D09C] font-bold text-base group-hover:scale-105 transition-all">
-              {currentScenario.opportunityScore}/100
-            </div>
-          </button>
-
-          <button
-            onClick={() => setActiveScoreModal('RISK')}
-            className="border-l border-slate-800 pl-5 text-left group hover:opacity-80 transition-all cursor-pointer"
-          >
-            <div className="text-slate-400 text-[10px] uppercase font-bold flex items-center space-x-1">
-              <span>RISK SCORE</span>
-              <Info className="w-3 h-3 text-red-400" />
-            </div>
-            <div className="text-red-400 font-bold text-base group-hover:scale-105 transition-all">
-              {currentScenario.riskScore}/100
-            </div>
-          </button>
+      {error && <ErrorState message={`Simulation failed: ${error}`} onRetry={() => run(query)} />}
+      {sim && !sim.matched && (
+        <div className="groww-card p-5 text-sm space-y-2">
+          <p>{sim.message}</p>
+          <div className="flex flex-wrap gap-1.5">
+            {sim.drivers?.slice(0, 20).map((d) => <span key={d.id} className="chip">{d.label}</span>)}
+          </div>
         </div>
+      )}
 
-        {/* Score Calculation Basis Modal Popup */}
-        {activeScoreModal && (
-          <div className="absolute top-16 left-4 max-w-md w-full bg-[#121827]/95 border border-[#00D09C]/40 p-5 rounded-3xl shadow-2xl z-30 font-mono text-xs backdrop-blur-2xl animate-in zoom-in-95 space-y-3">
-            <div className="flex items-center justify-between border-b border-slate-800 pb-2">
-              <div className="flex items-center space-x-2 text-[#00D09C] font-bold">
-                <Calculator className="w-4 h-4" />
-                <span>
-                  {activeScoreModal === 'IMPACT' && 'Impact Score Basis & Mathematical Formula'}
-                  {activeScoreModal === 'OPPORTUNITY' && 'Opportunity Score Basis & Mathematical Formula'}
-                  {activeScoreModal === 'RISK' && 'Risk Score Basis & Mathematical Formula'}
-                </span>
-              </div>
-              <button onClick={() => setActiveScoreModal(null)} className="text-slate-400 hover:text-white">
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-
-            {/* IMPACT SCORE BREAKDOWN */}
-            {activeScoreModal === 'IMPACT' && (
-              <div className="space-y-2 text-slate-300">
-                <div className="p-3 bg-[#0A0E1A] rounded-xl border border-amber-500/30 text-amber-300">
-                  <div className="font-bold text-[11px] mb-1">Topological Shock Velocity Formula:</div>
-                  <div className="text-[10px] text-amber-200 font-mono">
-                    Impact = Min(100, [ Σ (Confidence_i × Severity_i × OutboundEdges_i) / N ])
-                  </div>
-                </div>
-                <p className="text-[11px] font-sans text-slate-300 leading-relaxed">
-                  <strong>Calculated Basis:</strong> Measures the overall reach, magnitude, and propagation speed of a macro shock across connected graph nodes.
-                </p>
-                <div className="text-[11px] space-y-1 bg-slate-900/60 p-2.5 rounded-lg border border-slate-800">
-                  <div>• <strong>Trigger Node Confidence:</strong> {currentScenario.confidenceScore * 100}%</div>
-                  <div>• <strong>Propagated Graph Nodes:</strong> {currentScenario.nodes.length} connected nodes</div>
-                  <div>• <strong>Causal Ripple Edges:</strong> {currentScenario.edges.length} directional edges</div>
-                </div>
-              </div>
-            )}
-
-            {/* OPPORTUNITY SCORE BREAKDOWN */}
-            {activeScoreModal === 'OPPORTUNITY' && (
-              <div className="space-y-2 text-slate-300">
-                <div className="p-3 bg-[#0A0E1A] rounded-xl border border-[#00D09C]/30 text-[#00D09C]">
-                  <div className="font-bold text-[11px] mb-1">Beneficiary Tailwind Formula:</div>
-                  <div className="text-[10px] text-[#00D09C] font-mono">
-                    Opportunity = Min(100, [ Σ (Confidence_j × CouplingWeight_ij × MarginExpansion_j) ])
-                  </div>
-                </div>
-                <p className="text-[11px] font-sans text-slate-300 leading-relaxed">
-                  <strong>Calculated Basis:</strong> Quantifies positive revenue expansion, margin tailwinds, or strategic substitution gained by specific asset classes or IT exporters during the shock.
-                </p>
-                <div className="text-[11px] space-y-1 bg-slate-900/60 p-2.5 rounded-lg border border-slate-800">
-                  <div>• <strong>Beneficiary Nodes:</strong> Nodes labeled "opportunity" or "UP"</div>
-                  <div>• <strong>Projected Margin Tailwind:</strong> +12.5% to +24.0% EBITDA expansion</div>
-                  <div>• <strong>Structural Coupling:</strong> High positive correlation to USD / Commodity shifts</div>
-                </div>
-              </div>
-            )}
-
-            {/* RISK SCORE BREAKDOWN */}
-            {activeScoreModal === 'RISK' && (
-              <div className="space-y-2 text-slate-300">
-                <div className="p-3 bg-[#0A0E1A] rounded-xl border border-red-500/30 text-red-400">
-                  <div className="font-bold text-[11px] mb-1">Downside Drawdown Vulnerability Formula:</div>
-                  <div className="text-[10px] text-red-300 font-mono">
-                    Risk = Min(100, [ Σ (Confidence_k × DebtLeverage_k × DownsideVol_k) / N_risk ])
-                  </div>
-                </div>
-                <p className="text-[11px] font-sans text-slate-300 leading-relaxed">
-                  <strong>Calculated Basis:</strong> Evaluates potential capital drawdown, margin compression, and debt servicing vulnerability faced by negatively impacted sectors or portfolio holdings.
-                </p>
-                <div className="text-[11px] space-y-1 bg-slate-900/60 p-2.5 rounded-lg border border-slate-800">
-                  <div>• <strong>Vulnerable Nodes:</strong> Nodes labeled "risk" or "DOWN"</div>
-                  <div>• <strong>Raw Material & Freight Drag:</strong> -240 bps EBITDA margin squeeze</div>
-                  <div>• <strong>Downside Drawdown Risk:</strong> Capital risk during market volatility</div>
-                </div>
-              </div>
-            )}
+      {sim?.matched && s && (
+        <>
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+            <ScoreCard label="Impact" value={s.impact} tone="text-brand" onClick={() => setShowFormula(true)} />
+            <ScoreCard label="Risk" value={s.risk} tone="text-down" onClick={() => setShowFormula(true)} />
+            <ScoreCard label="Opportunity" value={s.opportunity} tone="text-up" onClick={() => setShowFormula(true)} />
+            <ScoreCard label="Confidence" value={Math.round(s.confidence * 100)} tone="" onClick={() => setShowFormula(true)} />
           </div>
-        )}
+          <p className="text-sm text-[var(--text-secondary)]">{sim.summary}</p>
 
-        {/* Node Detail Inspector Drawer */}
-        {selectedNode && (
-          <div className="absolute bottom-4 right-4 max-w-sm w-full groww-card border border-[#00D09C]/40 p-4 shadow-2xl z-20 text-xs animate-in slide-in-from-bottom-5 backdrop-blur-xl">
-            <div className="flex items-center justify-between border-b border-slate-800 pb-2 mb-2">
-              <span className="text-[10px] font-mono font-bold uppercase px-2.5 py-0.5 rounded-full bg-[#00D09C]/20 text-[#00D09C] border border-[#00D09C]/30">
-                {selectedNode.type} Node
-              </span>
-              <button onClick={() => setSelectedNode(null)} className="text-slate-400 hover:text-white font-bold">✕</button>
+          <div className="grid xl:grid-cols-4 gap-5">
+            <div className="xl:col-span-3 groww-card overflow-hidden h-[560px] relative">
+              <ReactFlow
+                nodes={nodes}
+                edges={edges}
+                nodeTypes={nodeTypes}
+                fitView
+                fitViewOptions={{ padding: 0.15 }}
+                onNodeClick={(_, n) => setSelected(n.data as SimNode)}
+                proOptions={{ hideAttribution: true }}
+                minZoom={0.2}
+              >
+                <Background color="var(--border-color)" gap={22} />
+                <Controls showInteractive={false} />
+              </ReactFlow>
+              {selected && (
+                <div className="absolute top-3 right-3 w-72 groww-card p-4 space-y-2 fade-up z-10">
+                  <div className="flex items-start justify-between gap-2">
+                    <h4 className="font-semibold text-sm">{selected.label}</h4>
+                    <button onClick={() => setSelected(null)} aria-label="Close"><X className="w-4 h-4" /></button>
+                  </div>
+                  <p className="text-xs text-[var(--text-secondary)]">{selected.description}</p>
+                  <p className="text-xs">Propagated impact <b className={selected.impact > 0 ? 'text-up' : 'text-down'}>{selected.impact > 0 ? '+' : ''}{selected.impact.toFixed(3)}</b> · confidence {selected.confidence}%</p>
+                  {selected.stocks.length > 0 && (
+                    <div className="flex flex-wrap gap-1.5">
+                      {selected.stocks.map((st) => (
+                        <button key={st} onClick={() => onSelectStock(st)} className="chip hover:text-brand hover:border-[var(--brand)]">{st}</button>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              )}
             </div>
 
-            <h3 className="font-bold text-sm text-white mb-1 font-sans">{selectedNode.label}</h3>
-            <p className="text-slate-300 text-[11px] mb-3 leading-snug">{selectedNode.description}</p>
-
-            <div className="grid grid-cols-2 gap-2 font-mono text-[10px] pt-2 border-t border-slate-800">
-              <div className="bg-[#0A0E1A] p-2 rounded-lg border border-slate-800">
-                <span className="text-slate-400 block">Confidence Score</span>
-                <span className="text-[#00D09C] font-bold text-xs">{selectedNode.confidence}%</span>
-              </div>
-              <div className="bg-[#0A0E1A] p-2 rounded-lg border border-slate-800">
-                <span className="text-slate-400 block">Impact Direction</span>
-                <span className={`font-bold text-xs ${selectedNode.impactDirection === 'UP' ? 'text-[#00D09C]' : 'text-red-400'}`}>
-                  {selectedNode.impactDirection}
-                </span>
-              </div>
+            <div className="space-y-4">
+              {(['winners', 'losers'] as const).map((k) => (
+                <div key={k} className="groww-card p-4 space-y-2">
+                  <h4 className={`text-sm font-bold ${k === 'winners' ? 'text-up' : 'text-down'}`}>{k === 'winners' ? 'Likely beneficiaries' : 'Most exposed'}</h4>
+                  {(sim[k] ?? []).length === 0 && <p className="text-xs text-[var(--text-secondary)]">None in this scenario.</p>}
+                  {(sim[k] ?? []).map((sec) => (
+                    <div key={sec.id} className="card-inner p-2.5 space-y-1">
+                      <div className="flex justify-between text-xs font-semibold">
+                        <span>{sec.label.split(' (')[0]}</span>
+                        <span className={sec.impact > 0 ? 'text-up' : 'text-down'}>{sec.impact > 0 ? '+' : ''}{sec.impact.toFixed(2)}</span>
+                      </div>
+                      <div className="text-[10px] text-[var(--text-muted)]">{sec.drivers[0]?.why} · ~{sec.lag_days}d lag · {sec.hops} hop{sec.hops > 1 ? 's' : ''}</div>
+                      <div className="flex flex-wrap gap-1">
+                        {sec.stocks.slice(0, 4).map((st) => (
+                          <button key={st} onClick={() => onSelectStock(st)} className="chip text-[9px] hover:text-brand">{st}</button>
+                        ))}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              ))}
             </div>
           </div>
-        )}
-      </div>
+        </>
+      )}
+
+      <Modal open={showFormula} onClose={() => setShowFormula(false)} title="How the scores are computed">
+        <div className="space-y-2 text-xs">
+          {sim?.formula &&
+            Object.entries(sim.formula).map(([k, v]) => (
+              <div key={k} className="card-inner p-3">
+                <div className="font-bold capitalize">{k}</div>
+                <code className="text-[11px]">{v}</code>
+              </div>
+            ))}
+          <p className="text-[var(--text-secondary)]">
+            Edge elasticities encode the sign and relative strength of each economic link (e.g. crude → aviation −0.7 because fuel is ~40% of airline
+            costs). Scores are scenario-relative indicators, not price forecasts.
+          </p>
+        </div>
+      </Modal>
     </div>
   );
 };

@@ -1,182 +1,209 @@
 import React, { useState } from 'react';
-import { ShieldAlert, ArrowUpRight, ArrowDownRight, Sparkles, Sliders } from 'lucide-react';
+import { Play, Plus, ShieldAlert, Trash2 } from 'lucide-react';
+import { api, type StressResult } from '../../../services/api';
+import { usePersistentState } from '../../../hooks/usePersistentState';
+import { formatNumber, formatPrice } from '../../../lib/format';
+import { EmptyState, ErrorState, SectionHeader, SkeletonRows } from '../../ui';
 
-interface SimulatedAsset {
-  symbol: string;
-  name: string;
-  sector: string;
-  betaSensitivity: string;
+interface Props {
+  onSelectStock: (symbol: string) => void;
 }
 
-const SIMULATED_ASSETS: SimulatedAsset[] = [
-  { symbol: 'TATASTEEL', name: 'Tata Steel Limited', sector: 'Metals & Infrastructure', betaSensitivity: 'High Beta (1.35)' },
-  { symbol: 'RELIANCE', name: 'Reliance Industries', sector: 'Energy & Refining', betaSensitivity: 'Moderate Beta (0.92)' },
-  { symbol: 'MARUTI', name: 'Maruti Suzuki India', sector: 'Automobile & EVs', betaSensitivity: 'High Beta (1.18)' },
-  { symbol: 'HDFCBANK', name: 'HDFC Bank', sector: 'Banking & Financials', betaSensitivity: 'Moderate Beta (1.05)' }
+interface Holding {
+  symbol: string;
+  qty: number;
+  avg_price?: number;
+}
+
+const PRESETS = [
+  'Crude oil spikes to $110',
+  'RBI cuts repo rate by 50 bps',
+  'Rupee falls 5% against the dollar',
+  'China restricts rare earth exports',
+  'Fed raises rates unexpectedly',
+  'Weak monsoon hits rural demand',
+  'Gold surges 10%'
 ];
 
-export const PortfolioStressTester: React.FC = () => {
-  const [selectedShock, setSelectedShock] = useState<string>('shock-oil-110');
+const SAMPLE: Holding[] = [
+  { symbol: 'RELIANCE', qty: 10 },
+  { symbol: 'HDFCBANK', qty: 15 },
+  { symbol: 'INFY', qty: 12 },
+  { symbol: 'MARUTI', qty: 2 },
+  { symbol: 'TATASTEEL', qty: 60 }
+];
 
-  const calculateShockImpact = (asset: SimulatedAsset, shockId: string) => {
-    switch (shockId) {
-      case 'shock-oil-110':
-        if (asset.symbol === 'RELIANCE') return { pct: '+6.5%', isPos: true, reason: 'Refining margins surge on USD crude' };
-        if (asset.symbol === 'MARUTI') return { pct: '-4.8%', isPos: false, reason: 'EV & logistics freight cost pressure' };
-        if (asset.symbol === 'TATASTEEL') return { pct: '-2.1%', isPos: false, reason: 'Coking coal & freight cost inflation' };
-        return { pct: '+0.5%', isPos: true, reason: 'USD strength benefit' };
+export const PortfolioStressTester: React.FC<Props> = ({ onSelectStock }) => {
+  const [holdings, setHoldings] = usePersistentState<Holding[]>('vittiya_holdings', []);
+  const [scenario, setScenario] = useState(PRESETS[0]);
+  const [draft, setDraft] = useState({ symbol: '', qty: '', avg: '' });
+  const [result, setResult] = useState<StressResult | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [loading, setLoading] = useState(false);
 
-      case 'shock-rbi-cut':
-        if (asset.symbol === 'MARUTI') return { pct: '+7.2%', isPos: true, reason: 'Auto financing demand surge' };
-        if (asset.symbol === 'TATASTEEL') return { pct: '+5.4%', isPos: true, reason: 'Capex & housing expansion demand' };
-        if (asset.symbol === 'RELIANCE') return { pct: '+2.1%', isPos: true, reason: 'Broad market credit expansion' };
-        return { pct: '+3.2%', isPos: true, reason: 'Banking credit growth acceleration' };
+  const add = (e: React.FormEvent) => {
+    e.preventDefault();
+    const symbol = draft.symbol.trim().toUpperCase().replace(/\.NS$/, '');
+    const qty = Number(draft.qty);
+    if (!symbol || !(qty > 0)) return;
+    const avg = Number(draft.avg);
+    const next = holdings.filter((h) => h.symbol !== symbol);
+    setHoldings([...next, { symbol, qty, ...(avg > 0 ? { avg_price: avg } : {}) }]);
+    setDraft({ symbol: '', qty: '', avg: '' });
+  };
 
-      case 'shock-china-rare':
-        if (asset.symbol === 'MARUTI') return { pct: '-8.5%', isPos: false, reason: 'EV battery motor magnet shortage' };
-        if (asset.symbol === 'TATASTEEL') return { pct: '-1.4%', isPos: false, reason: 'Indirect equipment cost' };
-        return { pct: '0.0%', isPos: true, reason: 'Low rare earth dependence' };
-
-      default:
-        return { pct: '0.0%', isPos: true, reason: 'Baseline' };
+  const run = async (sc = scenario) => {
+    if (!holdings.length) return;
+    setLoading(true);
+    setError(null);
+    try {
+      setResult(await api.stress(holdings, sc));
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setLoading(false);
     }
   };
 
   return (
-    <div className="flex flex-col h-full groww-card overflow-hidden rounded-3xl border border-[var(--border-color)]">
-      {/* Header */}
-      <div className="p-5 border-b border-[var(--border-color)] bg-[var(--card-inner)] flex items-center justify-between">
-        <div className="flex items-center space-x-2">
-          <ShieldAlert className="w-5 h-5 text-[#00D09C]" />
-          <h2 className="text-sm font-bold text-[var(--text-primary)] font-sans uppercase tracking-wider">
-            Macro Risk Stress-Tester & Shock Radar
-          </h2>
-        </div>
-        <span className="text-xs font-mono font-bold px-3 py-1 rounded-full bg-[#00D09C]/15 text-[#00D09C] border border-[#00D09C]/30">
-          Hypothetical Stress Simulator
-        </span>
+    <div className="space-y-5 fade-up">
+      <div className="groww-card p-5 sm:p-6">
+        <SectionHeader
+          icon={<ShieldAlert className="w-5 h-5" />}
+          title="Portfolio Stress Test"
+          subtitle="Enter your holdings, pick a macro shock, and see the estimated hit per stock using live prices, 1-year beta and the causal engine"
+        />
       </div>
 
-      <div className="grid grid-cols-1 lg:grid-cols-3 flex-1 p-6 gap-6 overflow-y-auto">
-        {/* Left Column: Simulator Mode & Shock Controls */}
-        <div className="space-y-4">
-          {/* Simulator Control Card (NO FAKE MONEY / BALANCES) */}
-          <div className="p-5 rounded-2xl bg-[var(--card-inner)] border border-[var(--border-color)] space-y-1.5 font-mono">
-            <div className="flex items-center space-x-2 text-[#00D09C] font-bold text-xs">
-              <Sliders className="w-4 h-4" />
-              <span>Macro Scenario Test Engine</span>
+      <div className="grid lg:grid-cols-5 gap-5">
+        <div className="lg:col-span-2 space-y-5">
+          <div className="groww-card p-5 space-y-3">
+            <div className="flex items-center justify-between">
+              <h3 className="font-bold text-sm">Your holdings</h3>
+              <span className="text-[11px] text-[var(--text-muted)]">saved in this browser</span>
             </div>
-            <div className="text-sm font-extrabold text-[var(--text-primary)] font-sans pt-1">
-              Asset Exposure Sensitivity Tester
-            </div>
-            <p className="text-[11px] text-[var(--text-secondary)] leading-relaxed">
-              Test how major Indian stock sectors respond to global geopolitical crude oil spikes, RBI monetary rate cuts, or supply chain embargoes.
-            </p>
+            <form onSubmit={add} className="grid grid-cols-[1fr_70px_80px_auto] gap-2">
+              <input className="input" placeholder="Symbol (e.g. TCS)" value={draft.symbol} onChange={(e) => setDraft({ ...draft, symbol: e.target.value })} aria-label="Symbol" />
+              <input className="input" placeholder="Qty" type="number" min={0} value={draft.qty} onChange={(e) => setDraft({ ...draft, qty: e.target.value })} aria-label="Quantity" />
+              <input className="input" placeholder="Avg ₹" type="number" min={0} value={draft.avg} onChange={(e) => setDraft({ ...draft, avg: e.target.value })} aria-label="Average price" />
+              <button type="submit" className="groww-btn-primary px-3" aria-label="Add holding"><Plus className="w-4 h-4" /></button>
+            </form>
+            {holdings.length === 0 ? (
+              <div className="text-center space-y-2 py-4">
+                <p className="text-xs text-[var(--text-secondary)]">No holdings yet. Add your own, or try a sample portfolio.</p>
+                <button onClick={() => setHoldings(SAMPLE)} className="btn-ghost text-xs">Load sample portfolio</button>
+              </div>
+            ) : (
+              <div className="divide-y divide-[var(--border-color)]">
+                {holdings.map((h) => (
+                  <div key={h.symbol} className="flex items-center justify-between py-2 text-sm">
+                    <button onClick={() => onSelectStock(h.symbol)} className="font-semibold hover:text-brand">{h.symbol}</button>
+                    <span className="flex items-center gap-3 text-xs font-mono text-[var(--text-secondary)]">
+                      {h.qty} sh{h.avg_price ? ` @ ₹${formatNumber(h.avg_price)}` : ''}
+                      <button aria-label={`Remove ${h.symbol}`} onClick={() => setHoldings(holdings.filter((x) => x.symbol !== h.symbol))} className="hover:text-[var(--down)]">
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    </span>
+                  </div>
+                ))}
+              </div>
+            )}
           </div>
 
-          {/* Scenario Action Cards */}
-          <div className="space-y-2.5">
-            <label className="text-xs text-[var(--text-secondary)] font-mono uppercase font-bold tracking-wider block">
-              Select Shock Scenario
-            </label>
-            
-            <button
-              onClick={() => setSelectedShock('shock-oil-110')}
-              className={`w-full p-4 rounded-2xl border text-left text-xs transition-all ${
-                selectedShock === 'shock-oil-110'
-                  ? 'bg-red-500/15 border-red-500 text-[var(--text-primary)] shadow-lg shadow-red-500/10'
-                  : 'bg-[var(--card-inner)] border-[var(--border-color)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
-              }`}
-            >
-              <div className="font-bold text-sm flex items-center justify-between text-[var(--text-primary)] font-sans">
-                <span>🛢️ Crude Oil Spikes to $110/bbl</span>
-                <span className="text-[10px] font-mono px-2 py-0.5 rounded-full bg-[var(--card-bg)] text-[var(--text-secondary)] border border-[var(--border-color)]">
-                  Geopolitical
-                </span>
-              </div>
-              <p className="text-[11px] text-[var(--text-secondary)] mt-1 font-mono">Simulates 30% crude surge on logistics & profit margins.</p>
-            </button>
-
-            <button
-              onClick={() => setSelectedShock('shock-rbi-cut')}
-              className={`w-full p-4 rounded-2xl border text-left text-xs transition-all ${
-                selectedShock === 'shock-rbi-cut'
-                  ? 'bg-[#00D09C]/15 border-[#00D09C] text-[var(--text-primary)] shadow-lg shadow-[#00D09C]/10'
-                  : 'bg-[var(--card-inner)] border-[var(--border-color)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
-              }`}
-            >
-              <div className="font-bold text-sm flex items-center justify-between text-[var(--text-primary)] font-sans">
-                <span>🏦 RBI Repo Rate Cut (-50 bps)</span>
-                <span className="text-[10px] font-mono px-2 py-0.5 rounded-full bg-[var(--card-bg)] text-[var(--text-secondary)] border border-[var(--border-color)]">
-                  Monetary
-                </span>
-              </div>
-              <p className="text-[11px] text-[var(--text-secondary)] mt-1 font-mono">Simulates housing & capex loan demand expansion.</p>
-            </button>
-
-            <button
-              onClick={() => setSelectedShock('shock-china-rare')}
-              className={`w-full p-4 rounded-2xl border text-left text-xs transition-all ${
-                selectedShock === 'shock-china-rare'
-                  ? 'bg-amber-500/15 border-amber-500 text-[var(--text-primary)] shadow-lg shadow-amber-500/10'
-                  : 'bg-[var(--card-inner)] border-[var(--border-color)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
-              }`}
-            >
-              <div className="font-bold text-sm flex items-center justify-between text-[var(--text-primary)] font-sans">
-                <span>⚡ China Rare Earth Export Ban</span>
-                <span className="text-[10px] font-mono px-2 py-0.5 rounded-full bg-[var(--card-bg)] text-[var(--text-secondary)] border border-[var(--border-color)]">
-                  Supply Chain
-                </span>
-              </div>
-              <p className="text-[11px] text-[var(--text-secondary)] mt-1 font-mono">Simulates EV battery & magnet supply bottlenecks.</p>
+          <div className="groww-card p-5 space-y-3">
+            <h3 className="font-bold text-sm">Shock scenario</h3>
+            <div className="flex flex-wrap gap-1.5">
+              {PRESETS.map((p) => (
+                <button key={p} onClick={() => setScenario(p)} className={`chip ${scenario === p ? 'border-[var(--brand)] text-brand' : 'hover:text-brand'}`}>{p}</button>
+              ))}
+            </div>
+            <input className="input w-full" value={scenario} onChange={(e) => setScenario(e.target.value)} placeholder="Describe any shock, e.g. steel prices crash 15%" aria-label="Scenario" />
+            <button onClick={() => run()} disabled={!holdings.length || loading || !scenario.trim()} className="groww-btn-primary w-full flex items-center justify-center gap-1.5 disabled:opacity-50">
+              <Play className="w-4 h-4" /> {loading ? 'Running…' : 'Run stress test'}
             </button>
           </div>
         </div>
 
-        {/* Right 2 Columns: Stock Sector Shock Sensitivity Results */}
-        <div className="lg:col-span-2 space-y-3.5">
-          <div className="flex items-center justify-between text-xs font-mono font-bold text-[var(--text-secondary)]">
-            <span>INDEXED STOCK SECTOR</span>
-            <span>SIMULATED IMPACT RESULT</span>
-          </div>
-
-          {SIMULATED_ASSETS.map((asset) => {
-            const impact = calculateShockImpact(asset, selectedShock);
-            return (
-              <div key={asset.symbol} className="p-4 rounded-2xl bg-[var(--card-inner)] border border-[var(--border-color)] hover:border-[#00D09C]/40 transition-all flex items-center justify-between">
-                <div>
-                  <div className="flex items-center space-x-2">
-                    <span className="font-bold text-sm text-[var(--text-primary)] font-sans">{asset.name}</span>
-                    <span className="text-[10px] font-mono px-2 py-0.5 rounded-full bg-[var(--card-bg)] text-[var(--text-secondary)] font-bold border border-[var(--border-color)]">{asset.symbol}</span>
-                  </div>
-                  <div className="text-xs text-[var(--text-secondary)] font-mono mt-1">
-                    {asset.sector} • {asset.betaSensitivity}
+        <div className="lg:col-span-3 space-y-5">
+          {error && <ErrorState message={error} onRetry={() => run()} />}
+          {loading && <SkeletonRows rows={5} className="h-12" />}
+          {!loading && !result && !error && (
+            <div className="groww-card p-5">
+              <EmptyState title="Run a scenario to see results" hint="Each holding’s estimated move combines its sector’s causal impact and its 1-year beta to the Nifty 50." />
+            </div>
+          )}
+          {!loading && result && (
+            <>
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                <div className="groww-card p-4">
+                  <div className="text-[10px] uppercase font-semibold text-[var(--text-muted)]">Portfolio value</div>
+                  <div className="font-mono font-bold text-lg">{formatPrice(result.portfolio_value, 'INR', 0)}</div>
+                </div>
+                <div className="groww-card p-4">
+                  <div className="text-[10px] uppercase font-semibold text-[var(--text-muted)]">Scenario P&amp;L</div>
+                  <div className={`font-mono font-bold text-lg ${result.scenario_pnl >= 0 ? 'text-up' : 'text-down'}`}>
+                    {result.scenario_pnl >= 0 ? '+' : '−'}{formatPrice(Math.abs(result.scenario_pnl), 'INR', 0)}
                   </div>
                 </div>
-
-                <div className="text-right font-mono">
-                  <div className={`font-bold text-base flex items-center justify-end ${
-                    impact.isPos ? 'text-[#00D09C]' : 'text-red-400'
-                  }`}>
-                    {impact.isPos ? <ArrowUpRight className="w-5 h-5 mr-0.5" /> : <ArrowDownRight className="w-5 h-5 mr-0.5" />}
-                    {impact.pct}
+                <div className="groww-card p-4">
+                  <div className="text-[10px] uppercase font-semibold text-[var(--text-muted)]">Portfolio move</div>
+                  <div className={`font-mono font-bold text-lg ${result.scenario_pct >= 0 ? 'text-up' : 'text-down'}`}>
+                    {result.scenario_pct >= 0 ? '+' : ''}{result.scenario_pct.toFixed(2)}%
                   </div>
-                  <div className="text-[11px] text-[var(--text-secondary)] font-medium max-w-[210px] truncate mt-0.5">{impact.reason}</div>
+                </div>
+                <div className="groww-card p-4">
+                  <div className="text-[10px] uppercase font-semibold text-[var(--text-muted)]">Confidence</div>
+                  <div className="font-mono font-bold text-lg">{result.scores ? Math.round(result.scores.confidence * 100) : '—'}%</div>
                 </div>
               </div>
-            );
-          })}
 
-          {/* Groww AI Recommendation Card */}
-          <div className="p-5 rounded-2xl bg-[#00D09C]/10 border border-[#00D09C]/30 mt-4">
-            <div className="flex items-center space-x-2 mb-1.5">
-              <Sparkles className="w-4 h-4 text-[#00D09C]" />
-              <h4 className="font-bold text-xs text-[var(--text-primary)] font-sans">AI Macro Stress Insight</h4>
-            </div>
-            <p className="text-xs text-[var(--text-secondary)] leading-relaxed font-sans font-medium">
-              Geopolitical crude oil spikes create a <strong>-4.8% margin compression in Automotive</strong>, while boosting <strong>Gross Refining Margins (GRM) by +6.5% for energy refiners</strong>. Holding upstream refiners provides an effective macro hedge.
-            </p>
-          </div>
+              <div className="groww-card p-5 space-y-3">
+                <p className="text-xs text-[var(--text-secondary)]">{result.scenario}</p>
+                <div className="overflow-x-auto">
+                  <table className="w-full text-sm">
+                    <thead className="text-[10px] uppercase tracking-wider text-[var(--text-muted)]">
+                      <tr>
+                        <th className="text-left px-2 py-2">Stock</th>
+                        <th className="text-right px-2 py-2">Value</th>
+                        <th className="text-right px-2 py-2 hidden sm:table-cell">Beta</th>
+                        <th className="text-left px-2 py-2 hidden md:table-cell">Sector link</th>
+                        <th className="text-right px-2 py-2">Est. move</th>
+                        <th className="text-right px-2 py-2">Est. P&amp;L</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {result.holdings.map((r) => (
+                        <tr key={r.symbol} className="border-t border-[var(--border-color)]">
+                          <td className="px-2 py-2.5">
+                            <button onClick={() => onSelectStock(r.symbol)} className="font-semibold hover:text-brand">{r.symbol}</button>
+                            {r.error ? (
+                              <div className="text-[11px] text-down">{r.error}</div>
+                            ) : (
+                              <div className="text-[11px] text-[var(--text-secondary)] font-mono">
+                                {formatPrice(r.price, r.currency)} {r.unrealised_pnl != null && (
+                                  <span className={r.unrealised_pnl >= 0 ? 'text-up' : 'text-down'}>· P&amp;L {formatPrice(r.unrealised_pnl, r.currency, 0)}</span>
+                                )}
+                              </div>
+                            )}
+                          </td>
+                          <td className="px-2 py-2.5 text-right font-mono text-xs">{r.value != null ? formatPrice(r.value, r.currency, 0) : '—'}</td>
+                          <td className="px-2 py-2.5 text-right font-mono text-xs hidden sm:table-cell">{r.beta ?? '—'}</td>
+                          <td className="px-2 py-2.5 text-xs text-[var(--text-secondary)] hidden md:table-cell">{r.sector_node?.split(' (')[0] ?? '—'}</td>
+                          <td className={`px-2 py-2.5 text-right font-mono text-xs font-semibold ${(r.scenario_move_pct ?? 0) >= 0 ? 'text-up' : 'text-down'}`}>
+                            {r.scenario_move_pct != null ? `${r.scenario_move_pct >= 0 ? '+' : ''}${r.scenario_move_pct.toFixed(2)}%` : '—'}
+                          </td>
+                          <td className={`px-2 py-2.5 text-right font-mono text-xs ${(r.scenario_pnl ?? 0) >= 0 ? 'text-up' : 'text-down'}`}>
+                            {r.scenario_pnl != null ? formatPrice(r.scenario_pnl, r.currency, 0) : '—'}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+                <p className="text-[11px] text-[var(--text-muted)]">Method: {result.method}. A rough educational estimate, not a forecast or investment advice.</p>
+              </div>
+            </>
+          )}
         </div>
       </div>
     </div>

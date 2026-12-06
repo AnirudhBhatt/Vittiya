@@ -54,12 +54,12 @@ export const VittiyaLogo: React.FC<VittiyaLogoProps> = ({ className = '', size =
       </div>
 
       {showText && (
-        <div className="flex flex-col">
+        <div className="hidden sm:flex flex-col">
           <span className="text-2xl font-black tracking-tight metallic-text font-sans leading-none">
             VITTIYA
           </span>
-          <span className="text-[9px] uppercase font-extrabold tracking-widest text-[#00F5B0] font-mono mt-1 flex items-center space-x-1">
-            <span className="w-1.5 h-1.5 rounded-full bg-[#00F5B0] pulse-glow"></span>
+          <span className="text-[9px] uppercase font-extrabold tracking-widest text-brand font-mono mt-1 flex whitespace-nowrap items-center space-x-1">
+            <span className="w-1.5 h-1.5 rounded-full bg-[var(--brand)] pulse-glow"></span>
             <span>Economic Intelligence OS</span>
           </span>
         </div>

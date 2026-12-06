@@ -1,196 +1,387 @@
-import os
+"""VITTIYA API: market data gateway, news analysis, causal simulation and assistant."""
+
+from __future__ import annotations
+
 import asyncio
-import random
-from fastapi import FastAPI, HTTPException, WebSocket, WebSocketDisconnect, Query
+import os
+import time
+from collections import defaultdict, deque
+from typing import Any, Dict, List, Optional
+
+from fastapi import FastAPI, HTTPException, Query, Request
 from fastapi.middleware.cors import CORSMiddleware
-from pydantic import BaseModel
-from typing import List, Optional, Dict, Any
-import yfinance as yf
+from fastapi.middleware.gzip import GZipMiddleware
+from pydantic import BaseModel, Field
 
-app = FastAPI(
-    title="VITTIYA AI Causal Intelligence API",
-    description="AI Engine powering global economic causal graphs, real-time yfinance stock streams, and portfolio stress testing.",
-    version="1.0.0"
-)
+import causal
+import chat as assistant
+import ipo
+import market
+import news
+from symbols import COMMODITIES, COUNTRY_INDICES, FX_PAIRS, NIFTY50, TICKER_STRIP
 
-# Enable CORS for React Frontend
+app = FastAPI(title="VITTIYA API", version="2.0.0",
+              description="Live market data, news intelligence and causal risk engine for the VITTIYA terminal.")
+
+_origins = [o.strip() for o in os.getenv(
+    "ALLOWED_ORIGINS", "http://localhost:5173,http://127.0.0.1:5173,http://localhost:4173").split(",") if o.strip()]
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
-    allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
+    allow_origins=_origins,
+    allow_origin_regex=os.getenv("ALLOWED_ORIGIN_REGEX") or None,
+    allow_credentials=False,
+    allow_methods=["GET", "POST"],
+    allow_headers=["Content-Type"],
 )
+app.add_middleware(GZipMiddleware, minimum_size=1024)
 
-class ScenarioRequest(BaseModel):
-    query: str
-    portfolio_holdings: Optional[List[str]] = []
 
-class CausalNodeResponse(BaseModel):
-    step: int
-    entity: str
-    type: str
-    impact_direction: str
-    description: str
+# ---------------------------------------------------------------------------
+# Simple per-IP rate limiter for the expensive endpoints
+# ---------------------------------------------------------------------------
+_hits: Dict[str, deque] = defaultdict(deque)
 
-class ScenarioResponse(BaseModel):
-    query: str
-    confidence_score: int
-    impact_score: int
-    causal_chain: List[CausalNodeResponse]
-    evidence_sources: List[str]
 
-@app.get("/")
-def read_root():
+def _limit(request: Request, bucket: str, per_minute: int) -> None:
+    ip = (request.headers.get("x-forwarded-for") or (request.client.host if request.client else "?")).split(",")[0].strip()
+    q = _hits[f"{bucket}:{ip}"]
+    now = time.time()
+    while q and now - q[0] > 60:
+        q.popleft()
+    if len(q) >= per_minute:
+        raise HTTPException(429, "Too many requests, please slow down.")
+    q.append(now)
+
+
+async def _safe(coro, what: str):
+    try:
+        return await coro
+    except market.UpstreamError as e:
+        raise HTTPException(502, f"{what} unavailable from upstream: {e}")
+    except HTTPException:
+        raise
+    except Exception as e:
+        raise HTTPException(502, f"{what} failed: {e}")
+
+
+# ---------------------------------------------------------------------------
+# Health
+# ---------------------------------------------------------------------------
+@app.get("/api/health")
+def health():
+    p = assistant.provider()
     return {
-        "status": "online",
-        "system": "VITTIYA Economic Intelligence Engine",
-        "live_market_data": "yfinance PyPI Global Feed (Free Tier)",
-        "websocket_endpoint": "ws://localhost:8000/ws/stream"
+        "status": "ok",
+        "time": int(time.time()),
+        "llm": f"{p['name']}:{p['model']}" if p else None,
+        "ipo_feed": "live" if os.getenv("IPOGURU_API_KEY") else "snapshot",
     }
 
+
+# ---------------------------------------------------------------------------
+# Market data
+# ---------------------------------------------------------------------------
+@app.get("/api/quotes")
+async def get_quotes(symbols: str = Query(..., description="Comma separated symbols")):
+    syms = [s for s in symbols.split(",") if s.strip()][:60]
+    return await _safe(market.quotes(syms), "Quotes")
+
+
+@app.get("/api/ticker-strip")
+async def ticker_strip():
+    data = await _safe(market.quotes([t["yf"] for t in TICKER_STRIP], ttl=20), "Ticker strip")
+    items = []
+    for t in TICKER_STRIP:
+        q = data["quotes"].get(t["yf"])
+        if q:
+            items.append({**t, **q})
+    venues = {}
+    for v in ("NSE", "NYSE", "LSE", "TSE"):
+        venues[v] = market.is_session_open(v)
+    return {"items": items, "venues": venues, "stale": data["stale"], "as_of": data["as_of"]}
+
+
 @app.get("/api/stock/{symbol}")
-def get_global_stock_quote(symbol: str):
-    """
-    Fetches real-time price, 24h metrics, and 1-day candlestick stream for ANY stock globally.
-    Supports NSE India (e.g. TATAMOTORS.NS, RELIANCE.NS), US (AAPL, TSLA), Commodities (BZ=F), and Forex.
-    """
-    cleaned_symbol = symbol.strip().upper()
-    
-    # Auto-append .NS for Indian stocks if omitted
-    if not any(ext in cleaned_symbol for ext in ['.NS', '.BO', '=', '^']) and len(cleaned_symbol) > 3:
-        yf_symbol = f"{cleaned_symbol}.NS"
-    else:
-        yf_symbol = cleaned_symbol
+async def stock(symbol: str):
+    return await _safe(market.stock_detail(symbol), f"Quote for {symbol}")
+
+
+@app.get("/api/candles/{symbol}")
+async def get_candles(symbol: str, tf: str = "1D"):
+    return await _safe(market.candles(symbol, tf), f"Candles for {symbol}")
+
+
+@app.get("/api/search")
+async def search(q: str = Query(..., min_length=1, max_length=60)):
+    try:
+        return {"results": await market.search(q)}
+    except Exception:
+        return {"results": [], "error": "Search temporarily unavailable"}
+
+
+@app.get("/api/markets/overview")
+async def overview():
+    syms = [f"{s['s']}.NS" for s in NIFTY50]
+    idx = ["^NSEI", "^BSESN", "^NSEBANK", "NIFTY_MID_SELECT.NS", "^CNXIT", "^INDIAVIX"]
+    data = await _safe(market.quotes(syms + idx, ttl=60), "Market overview")
+    q = data["quotes"]
+    stocks = []
+    for s in NIFTY50:
+        item = q.get(f"{s['s']}.NS")
+        if item:
+            stocks.append({**item, "symbol": s["s"], "name": s["n"], "sector": s["sec"]})
+    by_pct = sorted(stocks, key=lambda x: x["change_pct"], reverse=True)
+    sectors: Dict[str, List[Dict[str, Any]]] = defaultdict(list)
+    for st in stocks:
+        sectors[st["sector"]].append(st)
+    sector_rows = []
+    for name, lst in sectors.items():
+        avg = sum(x["change_pct"] for x in lst) / len(lst)
+        top = max(lst, key=lambda x: x["change_pct"])
+        sector_rows.append({"name": name, "count": len(lst), "change_pct": round(avg, 2),
+                            "top": {"symbol": top["symbol"], "change_pct": top["change_pct"]}})
+    sector_rows.sort(key=lambda x: -x["change_pct"])
+    adv = sum(1 for s in stocks if s["change_pct"] > 0)
+    labels = {"^NSEI": "NIFTY 50", "^BSESN": "SENSEX", "^NSEBANK": "BANK NIFTY",
+              "NIFTY_MID_SELECT.NS": "MIDCAP SELECT", "^CNXIT": "NIFTY IT", "^INDIAVIX": "INDIA VIX"}
+    return {
+        "indices": [{"label": labels[i], **q[i]} for i in idx if i in q],
+        "stocks": by_pct,
+        "gainers": by_pct[:6],
+        "losers": list(reversed(by_pct[-6:])),
+        "movers": sorted(stocks, key=lambda x: abs(x["change_pct"]), reverse=True)[:6],
+        "sectors": sector_rows,
+        "breadth": {"advances": adv, "declines": len(stocks) - adv, "total": len(stocks)},
+        "stale": data["stale"],
+        "as_of": data["as_of"],
+    }
+
+
+@app.get("/api/commodities")
+async def commodities():
+    data = await _safe(market.quotes([c["yf"] for c in COMMODITIES], ttl=60), "Commodities")
+    out = []
+    for c in COMMODITIES:
+        q = data["quotes"].get(c["yf"])
+        if q:
+            closes = q.get("sparkline") or []
+            out.append({**c, **q, "range_low": min(closes) if closes else None, "range_high": max(closes) if closes else None})
+    return {"items": out, "stale": data["stale"], "as_of": data["as_of"]}
+
+
+@app.get("/api/fx")
+async def fx():
+    data = await _safe(market.quotes([p["yf"] for p in FX_PAIRS], ttl=60), "FX rates")
+    out = [{**p, **data["quotes"][p["yf"]]} for p in FX_PAIRS if p["yf"] in data["quotes"]]
+    return {"items": out, "base": "INR", "stale": data["stale"], "as_of": data["as_of"]}
+
+
+@app.get("/api/heatmap")
+async def heatmap():
+    data = await _safe(market.quotes(list(COUNTRY_INDICES.values()), ttl=120), "Country indices")
+    out = {}
+    for cc, sym in COUNTRY_INDICES.items():
+        q = data["quotes"].get(sym)
+        if q:
+            out[cc] = {"symbol": sym, "price": q["price"], "change_pct": q["change_pct"],
+                       "change_pct_str": q["change_pct_str"], "market_state": q["market_state"], "stale": q.get("stale")}
+    return {"countries": out, "as_of": data["as_of"]}
+
+
+# ---------------------------------------------------------------------------
+# News
+# ---------------------------------------------------------------------------
+@app.get("/api/news")
+async def get_news(category: str = "ALL", scope: str = "ALL", limit: int = Query(60, le=120)):
+    return await _safe(news.latest(category, scope, limit), "News")
+
+
+@app.get("/api/news/search")
+async def news_search(q: str = Query(..., min_length=2, max_length=80), limit: int = Query(12, le=30)):
+    return await news.search(q, limit)
+
+
+# ---------------------------------------------------------------------------
+# IPOs
+# ---------------------------------------------------------------------------
+@app.get("/api/ipos")
+async def ipos():
+    return await ipo.list_ipos()
+
+
+# ---------------------------------------------------------------------------
+# Causal engine
+# ---------------------------------------------------------------------------
+class Shock(BaseModel):
+    node: str
+    direction: float = Field(1.0, ge=-1, le=1)
+    magnitude: float = Field(1.0, ge=0.1, le=3)
+
+
+class SimRequest(BaseModel):
+    query: str = Field("", max_length=300)
+    shocks: Optional[List[Shock]] = None
+
+
+async def _live_anchor_quotes() -> Dict[str, Any]:
+    try:
+        return (await market.quotes(causal.live_symbols(), ttl=60))["quotes"]
+    except Exception:
+        return {}
+
+
+@app.post("/api/simulate")
+async def simulate(req: SimRequest):
+    shocks = [s.model_dump() for s in req.shocks if s.node in causal.NODES] if req.shocks else None
+    live = await _live_anchor_quotes()
+    return causal.simulate(req.query, shocks, live)
+
+
+@app.get("/api/causal/graph")
+async def causal_graph():
+    return {
+        "nodes": [{"id": k, "label": v[0], "type": v[1], "symbol": v[2]} for k, v in causal.NODES.items()],
+        "edges": [{"source": s, "target": t, "weight": w, "lag_days": lag, "why": why} for s, t, w, lag, why in causal.EDGES],
+        "drivers": [{"id": k, "label": v[0]} for k, v in causal.NODES.items() if not k.startswith("s_")],
+    }
+
+
+@app.get("/api/causal/live")
+async def causal_live():
+    """Scenarios suggested by today's highest-impact headlines."""
+    feed = await news.latest(limit=120)
+    live = await _live_anchor_quotes()
+    seen, out = set(), []
+    for item in feed["items"]:
+        if item["impactSeverity"] == "LOW" or not item.get("firstOrder"):
+            continue
+        triggers = causal.parse_triggers(item["title"])
+        key = tuple(sorted(t["node"] for t in triggers))
+        if not triggers or key in seen:
+            continue
+        seen.add(key)
+        sim = causal.simulate(item["title"], None, live)
+        out.append({"headline": item["title"], "source": item["source"], "link": item["link"],
+                    "published": item["published"], "sentimentScore": item["sentimentScore"],
+                    "simulation": {k: sim[k] for k in ("summary", "scores", "winners", "losers", "shocks")}})
+        if len(out) >= 6:
+            break
+    return {"scenarios": out, "as_of": feed["as_of"]}
+
+
+# ---------------------------------------------------------------------------
+# Portfolio stress test
+# ---------------------------------------------------------------------------
+class Holding(BaseModel):
+    symbol: str = Field(..., max_length=20)
+    qty: float = Field(..., gt=0)
+    avg_price: Optional[float] = None
+
+
+class StressRequest(BaseModel):
+    holdings: List[Holding] = Field(..., max_length=25)
+    scenario: str = Field("", max_length=300)
+    shocks: Optional[List[Shock]] = None
+
+
+def _beta(stock: List[Dict[str, Any]], index: List[Dict[str, Any]]) -> Optional[float]:
+    s = {c["t"] // 86400: c["c"] for c in stock}
+    i = {c["t"] // 86400: c["c"] for c in index}
+    days = sorted(set(s) & set(i))
+    if len(days) < 40:
+        return None
+    rs, ri = [], []
+    for a, b in zip(days, days[1:]):
+        if s[a] and i[a]:
+            rs.append(s[b] / s[a] - 1)
+            ri.append(i[b] / i[a] - 1)
+    mi, ms = sum(ri) / len(ri), sum(rs) / len(rs)
+    cov = sum((x - mi) * (y - ms) for x, y in zip(ri, rs)) / (len(ri) - 1)
+    var = sum((x - mi) ** 2 for x in ri) / (len(ri) - 1)
+    return round(cov / var, 2) if var else None
+
+
+@app.post("/api/portfolio/stress")
+async def stress(req: StressRequest, request: Request):
+    _limit(request, "stress", 20)
+    shocks = [s.model_dump() for s in req.shocks] if req.shocks else None
+    live = await _live_anchor_quotes()
+    sim = causal.simulate(req.scenario, shocks, live)
+    sector_impact = {s["id"]: s["impact"] for s in sim.get("sectors", [])}
+    stock_sector = {}
+    for node, stocks in causal.SECTOR_STOCKS.items():
+        for st in stocks:
+            stock_sector.setdefault(st, node)
+    n50 = {s["s"]: s["sec"] for s in NIFTY50}
 
     try:
-        ticker = yf.Ticker(yf_symbol)
-        info = ticker.fast_info
+        index_c = await market.daily_closes("^NSEI")
+    except Exception:
+        index_c = []
+    syms = [h.symbol.upper() for h in req.holdings]
+    qmap = (await _safe(market.quotes(syms), "Holdings quotes"))["quotes"]
 
-        current_price = float(info.last_price)
-        prev_close = float(info.previous_close)
-        price_change = current_price - prev_close
-        pct_change = (price_change / prev_close) * 100 if prev_close else 0.0
+    async def hist(sym):
+        try:
+            return await market.daily_closes(sym)
+        except Exception:
+            return []
+    histories = await asyncio.gather(*(hist(s) for s in syms))
 
-        # Fetch 1-day intraday candles
-        history = ticker.history(period="1d", interval="5m")
-        candles = []
-        
-        if not history.empty:
-            for timestamp, row in history.iterrows():
-                candles.append({
-                    "time": timestamp.strftime("%H:%M"),
-                    "open": round(float(row['Open']), 2),
-                    "high": round(float(row['High']), 2),
-                    "low": round(float(row['Low']), 2),
-                    "close": round(float(row['Close']), 2),
-                    "volume": int(row['Volume'])
-                })
+    # broad-market leg: average shock across all sectors, scaled by beta
+    market_leg = (sum(sector_impact.values()) / len(sector_impact)) if sector_impact else 0.0
+    rows, total_val, total_pnl_shock = [], 0.0, 0.0
+    for h, sym, hc in zip(req.holdings, syms, histories):
+        q = qmap.get(sym)
+        price = q["price"] if q else (hc[-1]["c"] if hc else None)
+        if price is None:
+            rows.append({"symbol": sym, "error": "No price available"})
+            continue
+        beta = _beta(hc, index_c) if hc and index_c else None
+        node = stock_sector.get(sym)
+        direct = sector_impact.get(node, 0.0) if node else 0.0
+        # impact units -> % move: 1.0 unit ~ 8% move for a sector, scaled; market leg via beta
+        pct = direct * 8 + (beta or 1.0) * market_leg * 4
+        value = price * h.qty
+        shock_pnl = value * pct / 100
+        total_val += value
+        total_pnl_shock += shock_pnl
+        rows.append({
+            "symbol": sym, "qty": h.qty, "price": price, "currency": "INR" if (q or {}).get("yf_symbol", ".NS").endswith((".NS", ".BO")) else None,
+            "change_pct_str": (q or {}).get("change_pct_str"), "value": round(value, 2),
+            "avg_price": h.avg_price, "unrealised_pnl": round((price - h.avg_price) * h.qty, 2) if h.avg_price else None,
+            "beta": beta, "sector_node": causal.NODES[node][0] if node else n50.get(sym, "Unmapped"),
+            "scenario_move_pct": round(pct, 2), "scenario_pnl": round(shock_pnl, 2),
+        })
+    return {
+        "scenario": sim.get("summary") or sim.get("message"),
+        "scores": sim.get("scores"),
+        "holdings": rows,
+        "portfolio_value": round(total_val, 2),
+        "scenario_pnl": round(total_pnl_shock, 2),
+        "scenario_pct": round(total_pnl_shock / total_val * 100, 2) if total_val else 0,
+        "method": "move% = sector impact × 8 + beta(1y vs Nifty 50) × mean sector impact × 4",
+    }
 
-        return {
-            "symbol": cleaned_symbol,
-            "yf_symbol": yf_symbol,
-            "name": symbol.upper(),
-            "price": round(current_price, 2),
-            "prev_close": round(prev_close, 2),
-            "change": f"{'+' if price_change >= 0 else ''}{price_change:.2f}",
-            "change_pct": f"{'+' if pct_change >= 0 else ''}{pct_change:.2f}%",
-            "is_positive": price_change >= 0,
-            "currency": info.currency if hasattr(info, 'currency') else "INR",
-            "candles": candles
-        }
-    except Exception as e:
-        # Resilient fallback quote
-        return {
-            "symbol": cleaned_symbol,
-            "yf_symbol": yf_symbol,
-            "name": symbol.upper(),
-            "price": 995.40,
-            "prev_close": 949.30,
-            "change": "+46.10",
-            "change_pct": "+4.85%",
-            "is_positive": True,
-            "currency": "INR",
-            "candles": [
-                {"time": "09:15", "open": 950.0, "high": 965.0, "low": 948.0, "close": 962.0, "volume": 420000},
-                {"time": "11:30", "open": 962.0, "high": 980.0, "low": 960.0, "close": 978.0, "volume": 680000},
-                {"time": "15:30", "open": 978.0, "high": 998.0, "low": 975.0, "close": 995.4, "volume": 950000}
-            ]
-        }
 
-@app.get("/api/tickers")
-def get_live_tickers():
-    """Fetches live stock and commodity ticker quotes."""
-    return [
-        {"symbol": "NIFTY 50", "price": 24472.84, "change": "+0.80%"},
-        {"symbol": "SENSEX", "price": 80272.59, "change": "+0.91%"},
-        {"symbol": "BANK NIFTY", "price": 52298.51, "change": "+0.94%"},
-        {"symbol": "BRENT CRUDE", "price": 85.08, "change": "+2.87%"},
-        {"symbol": "GOLD", "price": 2425.18, "change": "+0.21%"},
-        {"symbol": "USD/INR", "price": 83.72, "change": "+0.08%"}
-    ]
+# ---------------------------------------------------------------------------
+# Assistant
+# ---------------------------------------------------------------------------
+class ChatMessage(BaseModel):
+    role: str
+    content: str = Field(..., max_length=4000)
 
-@app.websocket("/ws/stream")
-async def websocket_stream(websocket: WebSocket):
-    """WebSocket streaming 1-second price ticks directly to the terminal UI."""
-    await websocket.accept()
-    base_nifty = 24472.84
-    base_crude = 85.08
 
-    try:
-        while True:
-            base_nifty += random.uniform(-2.5, 3.1)
-            base_crude += random.uniform(-0.15, 0.18)
+class ChatRequest(BaseModel):
+    messages: List[ChatMessage] = Field(..., max_length=30)
 
-            data = {
-                "timestamp": asyncio.get_event_loop().time(),
-                "tickers": [
-                    {"symbol": "NIFTY 50", "price": f"{base_nifty:.2f}", "change": "+0.82%"},
-                    {"symbol": "BRENT CRUDE", "price": f"${base_crude:.2f}/bbl", "change": "+2.89%"},
-                    {"symbol": "GOLD", "price": "$2,425.80/oz", "change": "+0.24%"}
-                ]
-            }
 
-            await websocket.send_json(data)
-            await asyncio.sleep(1.0)
-    except WebSocketDisconnect:
-        print("WebSocket client disconnected.")
+@app.post("/api/chat")
+async def chat_endpoint(req: ChatRequest, request: Request):
+    _limit(request, "chat", 15)
+    return await assistant.chat([m.model_dump() for m in req.messages])
 
-@app.post("/api/simulate", response_model=ScenarioResponse)
-def simulate_causal_impact(request: ScenarioRequest):
-    """Simulates multi-order economic impacts for any user query using LLM & Knowledge Graph traversal."""
-    query_lower = request.query.lower()
-
-    if "oil" in query_lower or "crude" in query_lower:
-        chain = [
-            CausalNodeResponse(step=1, entity="Strait Shipping Bottleneck", type="event", impact_direction="UP", description="Naval tension restricts oil tankers"),
-            CausalNodeResponse(step=2, entity="Brent Crude Oil ($95/bbl)", type="commodity", impact_direction="UP", description="Global spot oil spikes 12%"),
-            CausalNodeResponse(step=3, entity="Jet Fuel & Freight Fees", type="industry", impact_direction="UP", description="Logistics costs surge across air & sea"),
-            CausalNodeResponse(step=4, entity="Airlines & FMCG Margins", type="company", impact_direction="DOWN", description="Operating profit margins compress")
-        ]
-        evidence = ["yfinance Real-time PyPI Stream", "IEA Monthly Oil Report"]
-        confidence = 92
-        impact = 84
-
-    else:
-        chain = [
-            CausalNodeResponse(step=1, entity=request.query, type="event", impact_direction="UP", description="Primary macroeconomic trigger event"),
-            CausalNodeResponse(step=2, entity="Supply Chain Shift", type="commodity", impact_direction="UP", description="Raw material input cost changes"),
-            CausalNodeResponse(step=3, entity="Target Industry Margins", type="industry", impact_direction="DOWN", description="Sector earnings adjustment"),
-            CausalNodeResponse(step=4, entity="User Portfolio Net Sensitivity", type="portfolio", impact_direction="NEUTRAL", description="Calculated portfolio shock result")
-        ]
-        evidence = ["VITTIYA yfinance Live Core", "Reuters Financial Stream"]
-        confidence = 86
-        impact = 75
-
-    return ScenarioResponse(
-        query=request.query,
-        confidence_score=confidence,
-        impact_score=impact,
-        causal_chain=chain,
-        evidence_sources=evidence
-    )
 
 if __name__ == "__main__":
     import uvicorn
-    uvicorn.run("main:app", host="0.0.0.0", port=8000, reload=True)
+    uvicorn.run("main:app", host="0.0.0.0", port=int(os.getenv("PORT", "8000")), reload=True)

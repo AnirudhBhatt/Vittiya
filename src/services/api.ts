@@ -1,0 +1,363 @@
+/**
+ * Typed client for the VITTIYA backend (FastAPI).
+ *
+ * In development Vite proxies `/api` to http://localhost:8000. In production the
+ * API is served from the same origin, or from VITE_API_BASE_URL when the backend
+ * is hosted separately.
+ */
+
+const BASE = (import.meta.env.VITE_API_BASE_URL ?? '').replace(/\/$/, '');
+
+export class ApiError extends Error {
+  status: number;
+  constructor(status: number, message: string) {
+    super(message);
+    this.status = status;
+  }
+}
+
+async function request<T>(path: string, init?: RequestInit, timeoutMs = 20000): Promise<T> {
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), timeoutMs);
+  try {
+    const res = await fetch(`${BASE}${path}`, {
+      ...init,
+      signal: init?.signal ?? ctrl.signal,
+      headers: { 'Content-Type': 'application/json', ...(init?.headers ?? {}) }
+    });
+    if (!res.ok) {
+      let detail = res.statusText;
+      try {
+        const body = await res.json();
+        detail = body?.detail ?? detail;
+      } catch {
+        /* ignore non-JSON errors */
+      }
+      throw new ApiError(res.status, typeof detail === 'string' ? detail : 'Request failed');
+    }
+    return (await res.json()) as T;
+  } catch (e) {
+    if (e instanceof ApiError) throw e;
+    if ((e as Error).name === 'AbortError') throw new ApiError(0, 'Request timed out');
+    throw new ApiError(0, 'Cannot reach the VITTIYA API');
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+const get = <T>(path: string) => request<T>(path);
+const post = <T>(path: string, body: unknown, timeoutMs?: number) =>
+  request<T>(path, { method: 'POST', body: JSON.stringify(body) }, timeoutMs);
+
+/* ------------------------------------------------------------------ types */
+
+export type MarketState = 'OPEN' | 'CLOSED';
+
+export interface Quote {
+  symbol: string;
+  yf_symbol: string;
+  price: number;
+  prev_close: number;
+  change: number;
+  change_pct: number;
+  change_str: string;
+  change_pct_str: string;
+  is_positive: boolean;
+  sparkline: number[];
+  last_trade: number | null;
+  market_state: MarketState;
+  stale?: boolean;
+}
+
+export interface TickerStripItem extends Quote {
+  key: string;
+  label: string;
+  fmt: 'inr_index' | 'index' | 'usd_bbl' | 'usd_oz' | 'inr_fx';
+  venue: string;
+}
+
+export interface Candle {
+  t: number;
+  o: number;
+  h: number;
+  l: number;
+  c: number;
+  v: number;
+}
+
+export interface StockDetail {
+  symbol: string;
+  yf_symbol: string;
+  name: string;
+  short_name?: string;
+  currency: string;
+  exchange?: string;
+  instrument_type?: string;
+  price?: number;
+  prev_close?: number;
+  change?: number;
+  change_pct?: number;
+  change_str?: string;
+  change_pct_str?: string;
+  is_positive?: boolean;
+  day_high?: number;
+  day_low?: number;
+  volume?: number;
+  high_52w?: number;
+  low_52w?: number;
+  last_trade?: number;
+  market_state: MarketState;
+  candles: Candle[];
+  performance: Record<string, number>;
+  avg_volume_50d?: number;
+  volatility_1y?: number;
+  dividends: { date: number; amount: number }[];
+  stale?: boolean;
+}
+
+export interface CandleSeries {
+  symbol: string;
+  timeframe: string;
+  interval: string;
+  name: string;
+  currency: string;
+  candles: Candle[];
+  quote?: { price: number; prev_close: number; change_pct_str: string; is_positive: boolean } | null;
+  stale?: boolean;
+}
+
+export interface SearchResult {
+  symbol: string;
+  yf_symbol: string;
+  name: string;
+  exchange?: string;
+  type?: string;
+  sector?: string;
+}
+
+export interface OverviewStock extends Quote {
+  name: string;
+  sector: string;
+}
+
+export interface MarketOverview {
+  indices: (Quote & { label: string })[];
+  stocks: OverviewStock[];
+  gainers: OverviewStock[];
+  losers: OverviewStock[];
+  movers: OverviewStock[];
+  sectors: { name: string; count: number; change_pct: number; top: { symbol: string; change_pct: number } }[];
+  breadth: { advances: number; declines: number; total: number };
+  stale: boolean;
+  as_of: number;
+}
+
+export interface CommodityQuote extends Quote {
+  id: string;
+  name: string;
+  yf: string;
+  unit: string;
+  category: 'Energy' | 'Precious Metals' | 'Industrial Metals' | 'Agriculture';
+  exposure: string[];
+  range_low: number | null;
+  range_high: number | null;
+}
+
+export interface FxQuote extends Quote {
+  code: string;
+  name: string;
+  flag: string;
+}
+
+export interface NewsArticle {
+  id: string;
+  title: string;
+  summary: string;
+  link: string;
+  source: string;
+  published: number | null;
+  category: string;
+  scope: 'Local (India)' | 'Global' | 'Glocal';
+  impactSeverity: 'HIGH' | 'MEDIUM' | 'LOW';
+  sentimentScore: number;
+  sentimentLabel: string;
+  firstOrder: string | null;
+  secondOrder: string | null;
+  thirdOrder: string | null;
+  affectedSectors: string[];
+  relatedStocks: string[];
+  connectionSummary: string | null;
+}
+
+export interface NewsFeed {
+  items: NewsArticle[];
+  total: number;
+  categories: Record<string, number>;
+  market_mood: number;
+  stale: boolean;
+  as_of: number;
+}
+
+export interface IPO {
+  id: string;
+  companyName: string;
+  symbol: string;
+  category: 'Mainboard' | 'SME';
+  status: 'ACTIVE' | 'UPCOMING' | 'CLOSED' | 'LISTED';
+  sector?: string | null;
+  priceBand?: string | null;
+  lotSize?: string | null;
+  minInvestment?: string | null;
+  issueSize?: string | null;
+  gmp?: string | null;
+  gmpPercentage?: string | null;
+  estListingPrice?: string | null;
+  gmpUpdated?: string | null;
+  subscriptionTimes?: string | null;
+  biddingDates?: string | null;
+  allotmentDate?: string | null;
+  listingDate?: string | null;
+  listingReturns?: string | null;
+  isLastDay?: boolean;
+  url?: string | null;
+  causalSectorImpact?: string;
+  signal: string;
+}
+
+export interface IPOFeed {
+  items: IPO[];
+  source: 'live' | 'snapshot';
+  as_of?: string;
+  notice?: string;
+  attribution?: { label: string; url: string };
+}
+
+export interface SimNode {
+  id: string;
+  label: string;
+  type: string;
+  impactDirection: 'UP' | 'DOWN';
+  impact: number;
+  description: string;
+  confidence: number;
+  x: number;
+  y: number;
+  stocks: string[];
+}
+
+export interface SimEdge {
+  id: string;
+  source: string;
+  target: string;
+  label: string;
+  why: string;
+  weight: number;
+}
+
+export interface SimSector {
+  id: string;
+  label: string;
+  impact: number;
+  direction: 'UP' | 'DOWN';
+  hops: number;
+  lag_days: number;
+  stocks: string[];
+  drivers: { from: string; why: string; contribution: number }[];
+}
+
+export interface Simulation {
+  query: string;
+  matched: boolean;
+  message?: string;
+  drivers?: { id: string; label: string }[];
+  shocks?: { node: string; label: string; direction: number; magnitude: number }[];
+  summary?: string;
+  scores?: { impact: number; risk: number; opportunity: number; confidence: number };
+  formula?: Record<string, string>;
+  sectors?: SimSector[];
+  winners?: SimSector[];
+  losers?: SimSector[];
+  nodes?: SimNode[];
+  edges?: SimEdge[];
+}
+
+export interface LiveScenario {
+  headline: string;
+  source: string;
+  link: string;
+  published: number | null;
+  sentimentScore: number;
+  simulation: Pick<Simulation, 'summary' | 'scores' | 'winners' | 'losers' | 'shocks'>;
+}
+
+export interface StressRow {
+  symbol: string;
+  qty?: number;
+  price?: number;
+  currency?: string | null;
+  change_pct_str?: string;
+  value?: number;
+  avg_price?: number | null;
+  unrealised_pnl?: number | null;
+  beta?: number | null;
+  sector_node?: string;
+  scenario_move_pct?: number;
+  scenario_pnl?: number;
+  error?: string;
+}
+
+export interface StressResult {
+  scenario: string;
+  scores?: Simulation['scores'];
+  holdings: StressRow[];
+  portfolio_value: number;
+  scenario_pnl: number;
+  scenario_pct: number;
+  method: string;
+}
+
+export interface ChatReply {
+  reply: string;
+  tab?: string | null;
+  tabName?: string | null;
+  symbol?: string;
+  tools_used: string[];
+  model?: string;
+  notice?: string;
+}
+
+/* ------------------------------------------------------------- endpoints */
+
+export const api = {
+  health: () => get<{ status: string; llm: string | null; ipo_feed: string }>('/api/health'),
+  tickerStrip: () =>
+    get<{ items: TickerStripItem[]; venues: Record<string, boolean>; stale: boolean; as_of: number }>('/api/ticker-strip'),
+  quotes: (symbols: string[]) =>
+    get<{ quotes: Record<string, Quote>; stale: boolean; as_of: number }>(
+      `/api/quotes?symbols=${encodeURIComponent(symbols.join(','))}`
+    ),
+  stock: (symbol: string) => get<StockDetail>(`/api/stock/${encodeURIComponent(symbol)}`),
+  candles: (symbol: string, tf: string) =>
+    get<CandleSeries>(`/api/candles/${encodeURIComponent(symbol)}?tf=${encodeURIComponent(tf)}`),
+  search: (q: string) => get<{ results: SearchResult[] }>(`/api/search?q=${encodeURIComponent(q)}`),
+  overview: () => get<MarketOverview>('/api/markets/overview'),
+  commodities: () => get<{ items: CommodityQuote[]; stale: boolean; as_of: number }>('/api/commodities'),
+  fx: () => get<{ items: FxQuote[]; stale: boolean; as_of: number }>('/api/fx'),
+  heatmap: () =>
+    get<{
+      countries: Record<string, { symbol: string; price: number; change_pct: number; change_pct_str: string; market_state: MarketState }>;
+      as_of: number;
+    }>('/api/heatmap'),
+  news: (category = 'ALL', scope = 'ALL', limit = 60) =>
+    get<NewsFeed>(`/api/news?category=${encodeURIComponent(category)}&scope=${encodeURIComponent(scope)}&limit=${limit}`),
+  newsSearch: (q: string, limit = 12) =>
+    get<{ items: NewsArticle[]; stale: boolean }>(`/api/news/search?q=${encodeURIComponent(q)}&limit=${limit}`),
+  ipos: () => get<IPOFeed>('/api/ipos'),
+  simulate: (query: string, shocks?: { node: string; direction: number; magnitude: number }[]) =>
+    post<Simulation>('/api/simulate', { query, shocks }),
+  liveScenarios: () => get<{ scenarios: LiveScenario[]; as_of: number }>('/api/causal/live'),
+  stress: (holdings: { symbol: string; qty: number; avg_price?: number }[], scenario: string) =>
+    post<StressResult>('/api/portfolio/stress', { holdings, scenario }, 45000),
+  chat: (messages: { role: 'user' | 'assistant'; content: string }[]) =>
+    post<ChatReply>('/api/chat', { messages }, 60000)
+};

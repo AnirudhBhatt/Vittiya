@@ -1,735 +1,241 @@
-import React, { useState } from 'react';
-import { MapContainer, TileLayer, Marker, Popup, Polyline } from 'react-leaflet';
+import React, { useEffect, useMemo, useState } from 'react';
+import { MapContainer, Marker, Polyline, Popup, TileLayer, Tooltip } from 'react-leaflet';
 import L from 'leaflet';
-import { Globe, ShieldAlert, TrendingUp, TrendingDown, RefreshCw, Zap, Navigation, ArrowUpRight } from 'lucide-react';
+import { ExternalLink, Globe, LineChart } from 'lucide-react';
+import { api } from '../../../services/api';
+import { useApi } from '../../../hooks/useApi';
+import { formatNumber, timeAgo } from '../../../lib/format';
+import { Change, ErrorState, SectionHeader, Segmented, SkeletonRows } from '../../ui';
 
-const createCustomIcon = (color: string, label: string, isCritical: boolean) => {
-  return L.divIcon({
-    className: 'custom-leaflet-marker',
-    html: `
-      <div style="position: relative; display: flex; flex-direction: column; align-items: center;">
-        ${isCritical ? `<div style="
-          position: absolute;
-          width: 36px;
-          height: 36px;
-          border-radius: 50%;
-          background: ${color};
-          opacity: 0.25;
-          animation: ping 1.6s cubic-bezier(0, 0, 0.2, 1) infinite;
-        "></div>` : ''}
-        <div style="
-          background: ${color};
-          width: 20px;
-          height: 20px;
-          border-radius: 50%;
-          border: 2px solid #090C12;
-          box-shadow: 0 0 14px ${color};
-          display: flex;
-          align-items: center;
-          justify-content: center;
-          z-index: 10;
-        ">
-          <div style="width: 5px; height: 5px; border-radius: 50%; background: #ffffff;"></div>
-        </div>
-        <div style="
-          margin-top: 3px;
-          background: rgba(11, 17, 32, 0.88);
-          backdrop-filter: blur(8px);
-          border: 1px solid rgba(255, 255, 255, 0.15);
-          padding: 1.5px 6px;
-          border-radius: 9999px;
-          color: #ffffff;
-          font-family: 'JetBrains Mono', monospace;
-          font-size: 9.5px;
-          font-weight: 800;
-          white-space: nowrap;
-          box-shadow: 0 4px 12px rgba(0,0,0,0.5);
-        ">
-          ${label}
-        </div>
-      </div>
-    `,
-    iconSize: [80, 46],
-    iconAnchor: [40, 10]
-  });
-};
-
-interface HeatmapRegion {
-  id: string;
-  name: string;
-  shortLabel: string;
-  lat: number;
-  lng: number;
-  riskScore: number; // 0 - 100
-  riskLevel: 'CRITICAL' | 'HIGH' | 'MODERATE' | 'OPPORTUNITY';
-  color: string;
-  category: 'ENERGY' | 'COMMODITIES' | 'POLICY' | 'TECH' | 'LOGISTICS';
-  eventTitle: string;
-  impactSummary: string;
-  marketMetric: string;
-  changeStr: string;
-  isPositive: boolean;
-  topSectors: string[];
-  affectedStocks: string[];
-  aiActionRecommendation: string;
+interface Props {
+  onSelectSymbol: (symbol: string) => void;
 }
 
-const ALL_GLOBAL_COUNTRIES: HeatmapRegion[] = [
-  // 1. INDIA
-  {
-    id: 'country-in',
-    name: 'India (New Delhi / Mumbai)',
-    shortLabel: 'Nifty 24,440',
-    lat: 20.5937,
-    lng: 78.9629,
-    riskScore: 28,
-    riskLevel: 'OPPORTUNITY',
-    color: '#00D09C',
-    category: 'POLICY',
-    eventTitle: 'RBI Repo Rate Cut & Infra CapEx Stimulus',
-    impactSummary: '₹1.2 Lakh Cr road & railway package approved; home loan demand accelerates +18% YoY.',
-    marketMetric: 'Nifty 50: 24,440.05',
-    changeStr: '-0.58%',
-    isPositive: false,
-    topSectors: ['Banking', 'Automobile', 'Infrastructure', 'Cement'],
-    affectedStocks: ['HDFCBANK', 'TATASTEEL', 'MARUTI', 'M&M'],
-    aiActionRecommendation: 'Overweight private banking & infrastructure steel producers (HDFC Bank, Tata Steel).'
-  },
-  // 2. USA
-  {
-    id: 'country-us',
-    name: 'United States (New York / Washington DC)',
-    shortLabel: 'S&P 5,751',
-    lat: 38.9072,
-    lng: -77.0369,
-    riskScore: 54,
-    riskLevel: 'MODERATE',
-    color: '#F59E0B',
-    category: 'POLICY',
-    eventTitle: 'Fed Policy Stance & DXY Dollar Strength',
-    impactSummary: 'US Dollar index at 105.40; sticky services CPI delays rate cuts while benefiting Indian IT export realizations.',
-    marketMetric: 'S&P 500: 5,751.07',
-    changeStr: '+0.25%',
-    isPositive: true,
-    topSectors: ['IT Services', 'Treasury Yields', 'US Tech'],
-    affectedStocks: ['INFY', 'TCS', 'AAPL', 'NVDA'],
-    aiActionRecommendation: 'Hold Indian IT export leaders (Infosys, TCS) to capture USD/INR depreciation gains.'
-  },
-  // 3. MIDDLE EAST (UAE / SAUDI)
-  {
-    id: 'country-me',
-    name: 'Middle East (Strait of Hormuz & Red Sea)',
-    shortLabel: 'Brent $89.00',
-    lat: 25.277,
-    lng: 55.2962,
-    riskScore: 88,
-    riskLevel: 'CRITICAL',
-    color: '#EF4444',
-    category: 'ENERGY',
-    eventTitle: 'Red Sea Maritime Bottleneck & Crude Oil Spike',
-    impactSummary: 'Naval transit detour around Africa adds 14 shipping days; maritime freight insurance rates surge +45%.',
-    marketMetric: 'Brent Crude $89.00/bbl',
-    changeStr: '+1.26%',
-    isPositive: true,
-    topSectors: ['Oil & Gas', 'Airlines', 'Global Shipping', 'Refineries'],
-    affectedStocks: ['RELIANCE', 'INDIGO', 'ONGC', 'BPCL'],
-    aiActionRecommendation: 'Hedge airline portfolio exposure via upstream oil refiners (Reliance / ONGC).'
-  },
-  // 4. CHINA
-  {
-    id: 'country-cn',
-    name: 'China (Beijing / Shanghai)',
-    shortLabel: 'Copper $9,820',
-    lat: 31.2304,
-    lng: 121.4737,
-    riskScore: 72,
-    riskLevel: 'HIGH',
-    color: '#F97316',
-    category: 'COMMODITIES',
-    eventTitle: 'Crude Steel Output Restrictions & Stimulus',
-    impactSummary: 'Government mandates smelter production caps to curb carbon emissions; LME Copper Grade A climbs to $9,820/MT.',
-    marketMetric: 'LME Copper: $9,820/MT',
-    changeStr: '+1.40%',
-    isPositive: true,
-    topSectors: ['Metals & Mining', 'Real Estate', 'Industrial Power Cables'],
-    affectedStocks: ['TATASTEEL', 'HINDALCO', 'VEDL'],
-    aiActionRecommendation: 'Monitor primary steel realizations as domestic TMT bar demand absorbs Chinese export cuts.'
-  },
-  // 5. TAIWAN
-  {
-    id: 'country-tw',
-    name: 'Taiwan (Taipei - TSMC Foundry)',
-    shortLabel: 'TSMC AI Chip',
-    lat: 25.033,
-    lng: 121.5654,
-    riskScore: 85,
-    riskLevel: 'CRITICAL',
-    color: '#EF4444',
-    category: 'TECH',
-    eventTitle: 'Sub-3nm Foundry Capacity Shortage',
-    impactSummary: 'Advanced silicon fabrication capacity sold out through FY27; high backlog for AI server accelerators.',
-    marketMetric: 'Semiconductor Index',
-    changeStr: '+3.15%',
-    isPositive: true,
-    topSectors: ['Semiconductors', 'AI Data Centers', 'Hardware Assembly'],
-    affectedStocks: ['NVDA', 'AAPL', 'TCS'],
-    aiActionRecommendation: 'High tailwind for IT infrastructure service providers supporting AI cluster deployment.'
-  },
-  // 6. GERMANY
-  {
-    id: 'country-de',
-    name: 'Germany (Frankfurt / Berlin)',
-    shortLabel: 'DAX 18,250',
-    lat: 51.1657,
-    lng: 10.4515,
-    riskScore: 65,
-    riskLevel: 'HIGH',
-    color: '#F97316',
-    category: 'ENERGY',
-    eventTitle: 'Industrial Power Costs & Automotive Export Drag',
-    impactSummary: 'High energy prices pressure chemical & auto OEM manufacturing margins across the Rhine corridor.',
-    marketMetric: 'DAX Index: 18,250',
-    changeStr: '-0.35%',
-    isPositive: false,
-    topSectors: ['Automobile OEMs', 'Chemicals', 'Industrial Machinery'],
-    affectedStocks: ['TATAMOTORS', 'MARUTI'],
-    aiActionRecommendation: 'Watch JLR European dealership retail velocity.'
-  },
-  // 7. UNITED KINGDOM
-  {
-    id: 'country-uk',
-    name: 'United Kingdom (London)',
-    shortLabel: 'FTSE 8,180',
-    lat: 51.5074,
-    lng: -0.1278,
-    riskScore: 58,
-    riskLevel: 'MODERATE',
-    color: '#F59E0B',
-    category: 'POLICY',
-    eventTitle: 'Bank of England Rate Cut & Steel Decarbonization',
-    impactSummary: 'Tata Steel Port Talbot grant package transitions blast furnaces to electric arc technology.',
-    marketMetric: 'FTSE 100: 8,180',
-    changeStr: '+0.15%',
-    isPositive: true,
-    topSectors: ['Banking', 'Steel', 'Pharmaceuticals'],
-    affectedStocks: ['TATASTEEL', 'BHARTIARTL'],
-    aiActionRecommendation: 'Monitor Port Talbot transition cost offsets.'
-  },
-  // 8. JAPAN
-  {
-    id: 'country-jp',
-    name: 'Japan (Tokyo)',
-    shortLabel: 'Yen 147.20',
-    lat: 35.6762,
-    lng: 139.6503,
-    riskScore: 52,
-    riskLevel: 'MODERATE',
-    color: '#F59E0B',
-    category: 'POLICY',
-    eventTitle: 'BOJ Rate Normalization & Yen Carry Unwind',
-    impactSummary: 'Bank of Japan interest rate policy adjustments spark volatility across global carry trade flows.',
-    marketMetric: 'USD/JPY: 147.20',
-    changeStr: '-0.85%',
-    isPositive: false,
-    topSectors: ['Automotive Exports', 'Robotics', 'Financials'],
-    affectedStocks: ['MARUTI', 'HDFCBANK'],
-    aiActionRecommendation: 'Monitor Maruti Suzuki Suzuki Motor royalty currency hedges.'
-  },
-  // 9. SOUTH KOREA
-  {
-    id: 'country-kr',
-    name: 'South Korea (Seoul)',
-    shortLabel: 'HBM Memory',
-    lat: 37.5665,
-    lng: 126.978,
-    riskScore: 68,
-    riskLevel: 'HIGH',
-    color: '#F97316',
-    category: 'TECH',
-    eventTitle: 'HBM3e Memory Chip Supply Squeeze',
-    impactSummary: 'High Bandwidth Memory (HBM) production bottlenecks increase AI GPU server cost build-ups.',
-    marketMetric: 'KOSPI Index: 2,740',
-    changeStr: '+1.05%',
-    isPositive: true,
-    topSectors: ['Memory Semiconductors', 'Display Panels', 'EV Batteries'],
-    affectedStocks: ['NVDA', 'AAPL'],
-    aiActionRecommendation: 'Overweight AI hardware supply chain infrastructure.'
-  },
-  // 10. AUSTRALIA
-  {
-    id: 'country-au',
-    name: 'Australia (Sydney / Perth)',
-    shortLabel: 'Iron Ore $108',
-    lat: -25.2744,
-    lng: 133.7751,
-    riskScore: 32,
-    riskLevel: 'OPPORTUNITY',
-    color: '#00D09C',
-    category: 'COMMODITIES',
-    eventTitle: 'Iron Ore & LNG Liquefied Gas Shipping Boom',
-    impactSummary: 'High export volume from Pilbara mines keeps global steelmaking raw material input costs stable.',
-    marketMetric: 'Iron Ore Fines $108/MT',
-    changeStr: '+0.85%',
-    isPositive: true,
-    topSectors: ['Mining', 'LNG Gas', 'Agriculture'],
-    affectedStocks: ['TATASTEEL', 'VEDL'],
-    aiActionRecommendation: 'Stable input cost environment for Indian primary steelmakers.'
-  },
-  // 11. SOUTH AMERICA (CHILE/ARGENTINA)
-  {
-    id: 'country-sa',
-    name: 'South America (Chile / Argentina)',
-    shortLabel: 'Lithium $14.2k',
-    lat: -23.5505,
-    lng: -46.6333,
-    riskScore: 74,
-    riskLevel: 'HIGH',
-    color: '#F97316',
-    category: 'COMMODITIES',
-    eventTitle: 'Lithium Mining Outage & Battery Cost Spike',
-    impactSummary: 'South American mining stoppage causes short-term EV battery cell input cost pressure ($14,200/MT).',
-    marketMetric: 'Lithium Spot $14,200/MT',
-    changeStr: '+3.80%',
-    isPositive: true,
-    topSectors: ['EV Battery Cells', 'Automotive OEMs', 'Energy Storage'],
-    affectedStocks: ['TATAMOTORS', 'MARUTI', 'M&M'],
-    aiActionRecommendation: 'Watch EV OEM gross margins as raw material contracts reset.'
-  },
-  // 12. BRAZIL
-  {
-    id: 'country-br',
-    name: 'Brazil (São Paulo)',
-    shortLabel: 'Sugar & Iron',
-    lat: -14.235,
-    lng: -51.9253,
-    riskScore: 48,
-    riskLevel: 'MODERATE',
-    color: '#F59E0B',
-    category: 'COMMODITIES',
-    eventTitle: 'Sugarcane Harvest & Iron Ore Output',
-    impactSummary: 'Ethanol blending mandate & Vale mining exports impact global agricultural & metal supply.',
-    marketMetric: 'Bovespa Index: 126,400',
-    changeStr: '+0.42%',
-    isPositive: true,
-    topSectors: ['Sugar & Ethanol', 'Iron Mining', 'Agri Commodities'],
-    affectedStocks: ['TATASTEEL'],
-    aiActionRecommendation: 'Favorable sugar price environment for Indian sugar & ethanol producers.'
-  },
-  // 13. SINGAPORE
-  {
-    id: 'country-sg',
-    name: 'Singapore (Malacca Strait Logistics)',
-    shortLabel: 'GRM $7.80',
-    lat: 1.3521,
-    lng: 103.8198,
-    riskScore: 24,
-    riskLevel: 'OPPORTUNITY',
-    color: '#00D09C',
-    category: 'LOGISTICS',
-    eventTitle: 'Gross Refining Margin (GRM) Expansion',
-    impactSummary: 'Singapore GRM benchmarks rise to $7.80/bbl; boosts export refining realizations for Indian refiners.',
-    marketMetric: 'Singapore GRM: $7.80/bbl',
-    changeStr: '+4.50%',
-    isPositive: true,
-    topSectors: ['Oil Refining', 'Maritime Logistics', 'Petrochemicals'],
-    affectedStocks: ['RELIANCE', 'ONGC', 'IOC'],
-    aiActionRecommendation: 'Positive refining margin tailwind for Reliance Industries & ONGC.'
-  },
-  // 14. SOUTH AFRICA
-  {
-    id: 'country-za',
-    name: 'South Africa (Johannesburg)',
-    shortLabel: 'Platinum $980',
-    lat: -30.5595,
-    lng: 22.9375,
-    riskScore: 64,
-    riskLevel: 'HIGH',
-    color: '#F97316',
-    category: 'COMMODITIES',
-    eventTitle: 'Platinum Group Metals (PGM) Mining Deficit',
-    impactSummary: 'Power grid load shedding restricts platinum & palladium extraction for auto catalytic converters.',
-    marketMetric: 'Platinum Spot $980/oz',
-    changeStr: '+1.65%',
-    isPositive: true,
-    topSectors: ['Precious Metals', 'Mining', 'Automotive Catalysts'],
-    affectedStocks: ['TATAMOTORS', 'MARUTI'],
-    aiActionRecommendation: 'Watch auto emission catalyst component pricing.'
-  },
-  // 15. CANADA
-  {
-    id: 'country-ca',
-    name: 'Canada (Toronto / Calgary)',
-    shortLabel: 'WTI $84.20',
-    lat: 56.1304,
-    lng: -106.3468,
-    riskScore: 35,
-    riskLevel: 'OPPORTUNITY',
-    color: '#00D09C',
-    category: 'COMMODITIES',
-    eventTitle: 'Trans Mountain Pipeline Expansion & Potash Export',
-    impactSummary: 'Increased heavy crude export capacity to Pacific buyers stabilizes North American energy prices.',
-    marketMetric: 'WTI Crude $84.20/bbl',
-    changeStr: '+1.10%',
-    isPositive: true,
-    topSectors: ['Heavy Crude', 'Fertilizer Potash', 'Timber'],
-    affectedStocks: ['RELIANCE'],
-    aiActionRecommendation: 'Favorable fertilizer input pricing for Indian agricultural sector.'
-  },
-  // 16. MEXICO
-  {
-    id: 'country-mx',
-    name: 'Mexico (Mexico City)',
-    shortLabel: 'Nearshoring',
-    lat: 23.6345,
-    lng: -102.5528,
-    riskScore: 30,
-    riskLevel: 'OPPORTUNITY',
-    color: '#00D09C',
-    category: 'LOGISTICS',
-    eventTitle: 'US Manufacturing Nearshoring Hub',
-    impactSummary: 'Record FDI flows into automotive & electronics manufacturing along the US-Mexico border.',
-    marketMetric: 'IPC Index: 53,800',
-    changeStr: '+0.65%',
-    isPositive: true,
-    topSectors: ['Auto Components', 'Industrial Real Estate', 'Freight'],
-    affectedStocks: ['MATHERSO', 'TATAMOTORS'],
-    aiActionRecommendation: 'Positive export order book for Indian auto component manufacturers.'
-  },
-  // 17. RUSSIA
-  {
-    id: 'country-ru',
-    name: 'Russia (Moscow / Black Sea)',
-    shortLabel: 'Urals Crude',
-    lat: 61.524,
-    lng: 105.3188,
-    riskScore: 92,
-    riskLevel: 'CRITICAL',
-    color: '#EF4444',
-    category: 'ENERGY',
-    eventTitle: 'Sanctions & Discounted Urals Crude Supply',
-    impactSummary: 'Indian refiners source discounted Russian crude oil; hedges domestic fuel price inflation.',
-    marketMetric: 'Urals Discount $12/bbl',
-    changeStr: '-1.40%',
-    isPositive: false,
-    topSectors: ['Refining', 'Fertilizer Imports', 'Grains'],
-    affectedStocks: ['RELIANCE', 'IOC', 'BPCL'],
-    aiActionRecommendation: 'High gross refining margin buffer for Indian oil refiners.'
-  },
-  {
-    id: 'country-ch',
-    name: 'Switzerland (Zurich / Geneva)',
-    shortLabel: 'Gold Vaults',
-    lat: 46.8182,
-    lng: 8.2275,
-    riskScore: 42,
-    riskLevel: 'MODERATE',
-    color: '#F59E0B',
-    category: 'POLICY',
-    eventTitle: 'Central Bank Gold Reserves & Private Wealth',
-    impactSummary: 'Global central banks increase gold allocations; Gold Spot consolidates near $4,426/oz.',
-    marketMetric: 'Gold Spot $4,426.80/oz',
-    changeStr: '-1.10%',
-    isPositive: false,
-    topSectors: ['Private Banking', 'Gold Reserves', 'Pharmaceuticals'],
-    affectedStocks: ['MUTHOOTFIN', 'TITAN'],
-    aiActionRecommendation: 'Strong asset backing for gold loan NBFCs (Muthoot, Manappuram).'
-  },
-  // 19. VIETNAM
-  {
-    id: 'country-vn',
-    name: 'Vietnam (Hanoi / Ho Chi Minh)',
-    shortLabel: 'Electronics',
-    lat: 14.0583,
-    lng: 108.2772,
-    riskScore: 28,
-    riskLevel: 'OPPORTUNITY',
-    color: '#00D09C',
-    category: 'LOGISTICS',
-    eventTitle: 'Consumer Electronics & Mobile Assembly Hub',
-    impactSummary: 'Apple & Samsung expand handset manufacturing plants; strong export growth across Southeast Asia.',
-    marketMetric: 'VN Index: 1,240',
-    changeStr: '+0.88%',
-    isPositive: true,
-    topSectors: ['Electronics Assembly', 'Textiles', 'Industrial Parks'],
-    affectedStocks: ['DIXON', 'TCS'],
-    aiActionRecommendation: 'Electronics manufacturing services growth spur.'
-  },
-  // 20. SAUDI ARABIA
-  {
-    id: 'country-saudi',
-    name: 'Saudi Arabia (Riyadh)',
-    shortLabel: 'Aramco CapEx',
-    lat: 23.8859,
-    lng: 45.0792,
-    riskScore: 62,
-    riskLevel: 'HIGH',
-    color: '#F97316',
-    category: 'ENERGY',
-    eventTitle: 'OPEC+ Crude Production Quotas & Vision 2030',
-    impactSummary: 'Voluntary crude output cuts of 2.2M bpd maintain global oil price floor above $80/bbl.',
-    marketMetric: 'OPEC Basket $86.40',
-    changeStr: '+0.95%',
-    isPositive: true,
-    topSectors: ['Oil Production', 'Chemicals', 'Mega Infra'],
-    affectedStocks: ['RELIANCE', 'LT'],
-    aiActionRecommendation: 'L&T Middle East EPC order book expansion.'
-  },
-  // 21. INDONESIA
-  {
-    id: 'country-id',
-    name: 'Indonesia (Jakarta)',
-    shortLabel: 'Nickel Ore',
-    lat: -0.7893,
-    lng: 113.9213,
-    riskScore: 66,
-    riskLevel: 'HIGH',
-    color: '#F97316',
-    category: 'COMMODITIES',
-    eventTitle: 'Nickel Ore Export Ban & Smelter Processing',
-    impactSummary: 'Downstream nickel processing mandates drive EV battery cathode raw material supply chains.',
-    marketMetric: 'LME Nickel $16,800/MT',
-    changeStr: '+2.10%',
-    isPositive: true,
-    topSectors: ['Nickel Smelting', 'EV Batteries', 'Coal Mining'],
-    affectedStocks: ['TATAMOTORS', 'VEDL'],
-    aiActionRecommendation: 'Monitor stainless steel & battery input costs.'
-  },
-  // 22. ISRAEL
-  {
-    id: 'country-il',
-    name: 'Israel (Tel Aviv)',
-    shortLabel: 'CyberTech',
-    lat: 31.0461,
-    lng: 34.8516,
-    riskScore: 86,
-    riskLevel: 'CRITICAL',
-    color: '#EF4444',
-    category: 'TECH',
-    eventTitle: 'Geopolitical Flare-Up & Cyber Defense Demand',
-    impactSummary: 'Geopolitical conflict drives global enterprise cybersecurity & defense software spending.',
-    marketMetric: 'TA 35 Index: 1,980',
-    changeStr: '-1.15%',
-    isPositive: false,
-    topSectors: ['Cybersecurity', 'Defense Tech', 'Semiconductor R&D'],
-    affectedStocks: ['TCS', 'INFY'],
-    aiActionRecommendation: 'Tailwind for IT cybersecurity consulting revenues.'
-  }
+interface Country {
+  code: string;
+  name: string;
+  index: string;
+  lat: number;
+  lng: number;
+  /** Structural links to Indian markets: what flows between them and which listed sectors feel it. */
+  link: string;
+  sectors: string[];
+  stocks: string[];
+}
+
+const COUNTRIES: Country[] = [
+  { code: 'IN', name: 'India', index: 'Nifty 50', lat: 21, lng: 78.9, link: 'Home market. Domestic rates, monsoon and government capex drive earnings.', sectors: ['Banks', 'Autos', 'Infra'], stocks: ['HDFCBANK', 'RELIANCE', 'LT'] },
+  { code: 'US', name: 'United States', index: 'S&P 500', lat: 38.9, lng: -77, link: 'Largest market for Indian IT and pharma exports; Fed policy and the dollar steer foreign flows into India.', sectors: ['IT Services', 'Pharma'], stocks: ['TCS', 'INFY', 'SUNPHARMA'] },
+  { code: 'GB', name: 'United Kingdom', index: 'FTSE 100', lat: 51.5, lng: -0.1, link: 'Key market for Indian IT, autos (JLR) and steel (Tata Steel UK).', sectors: ['Autos', 'Steel', 'IT'], stocks: ['TMPV', 'TATASTEEL', 'TECHM'] },
+  { code: 'DE', name: 'Germany', index: 'DAX', lat: 52.5, lng: 13.4, link: 'Europe’s industrial core; demand for Indian auto components, chemicals and engineering.', sectors: ['Auto Ancillary', 'Chemicals'], stocks: ['BHARATFORG', 'SONACOMS'] },
+  { code: 'FR', name: 'France', index: 'CAC 40', lat: 48.9, lng: 2.35, link: 'Defence and aerospace partner; luxury demand signals for consumer exporters.', sectors: ['Defence', 'Aerospace'], stocks: ['HAL', 'BEL'] },
+  { code: 'JP', name: 'Japan', index: 'Nikkei 225', lat: 35.7, lng: 139.7, link: 'Large FDI source (Suzuki, infra lending); yen moves affect carry trades and auto supply chains.', sectors: ['Autos', 'Infra'], stocks: ['MARUTI', 'LT'] },
+  { code: 'CN', name: 'China', index: 'Shanghai Composite', lat: 31.2, lng: 121.5, link: 'India’s biggest source of imports: electronics, APIs, solar modules, steel. Demand there sets metal prices.', sectors: ['Metals', 'Pharma APIs', 'Electronics'], stocks: ['TATASTEEL', 'HINDALCO', 'DIVISLAB'] },
+  { code: 'HK', name: 'Hong Kong', index: 'Hang Seng', lat: 22.3, lng: 114.2, link: 'Barometer for China risk appetite and emerging-market fund flows.', sectors: ['EM flows'], stocks: [] },
+  { code: 'KR', name: 'South Korea', index: 'KOSPI', lat: 37.6, lng: 127, link: 'Memory chip and electronics cycle; Korean groups are large manufacturers in India.', sectors: ['Electronics', 'Autos'], stocks: ['DIXON'] },
+  { code: 'TW', name: 'Taiwan', index: 'TAIEX', lat: 25, lng: 121.6, link: 'Semiconductor supply; chip availability affects Indian autos and electronics makers.', sectors: ['Semiconductors', 'Autos'], stocks: ['DIXON', 'TATAELXSI'] },
+  { code: 'SG', name: 'Singapore', index: 'Straits Times', lat: 1.35, lng: 103.8, link: 'Top FDI routing hub into India and a regional fund-flow barometer.', sectors: ['FDI flows'], stocks: [] },
+  { code: 'AU', name: 'Australia', index: 'ASX 200', lat: -33.9, lng: 151.2, link: 'Supplier of coking coal and LNG to India; mining cycle bellwether.', sectors: ['Steel', 'Power'], stocks: ['TATASTEEL', 'JSWSTEEL'] },
+  { code: 'SA', name: 'Saudi Arabia', index: 'Tadawul', lat: 24.7, lng: 46.7, link: 'Major crude supplier; OPEC+ output decisions move Indian fuel costs and the rupee.', sectors: ['Oil Marketing', 'Aviation', 'Paints'], stocks: ['BPCL', 'INDIGO', 'ASIANPAINT'] },
+  { code: 'IL', name: 'Israel', index: 'TA-125', lat: 32.1, lng: 34.8, link: 'Defence and port partner; regional conflict risk feeds into crude prices.', sectors: ['Defence', 'Ports'], stocks: ['ADANIPORTS', 'BEL'] },
+  { code: 'ZA', name: 'South Africa', index: 'JSE Top 40', lat: -26.2, lng: 28, link: 'Coal, gold and platinum supplier; Indian autos and pharma sell into Africa via SA.', sectors: ['Coal', 'Pharma'], stocks: ['CIPLA'] },
+  { code: 'BR', name: 'Brazil', index: 'Bovespa', lat: -23.5, lng: -46.6, link: 'Soy oil, sugar and iron ore producer; sets global agri and ore prices.', sectors: ['Edible Oils', 'Sugar'], stocks: [] },
+  { code: 'CA', name: 'Canada', index: 'TSX', lat: 43.7, lng: -79.4, link: 'Pulses, potash and pension-fund investment into Indian infrastructure.', sectors: ['Fertilisers', 'Infra'], stocks: [] },
+  { code: 'MX', name: 'Mexico', index: 'IPC', lat: 19.4, lng: -99.1, link: 'Competing manufacturing hub for US supply chains (auto parts, electronics).', sectors: ['Auto Ancillary'], stocks: [] },
+  { code: 'ID', name: 'Indonesia', index: 'Jakarta Composite', lat: -6.2, lng: 106.8, link: 'Palm oil and thermal coal supplier to India.', sectors: ['FMCG', 'Power'], stocks: ['HINDUNILVR', 'NTPC'] }
 ];
 
-// Global Trade Supply Flow Arcs
-const SUPPLY_FLOW_ARCS: { id: string; from: [number, number]; to: [number, number]; label: string; color: string }[] = [
-  { id: 'arc-1', from: [25.27, 55.29], to: [20.59, 78.96], label: 'Crude Oil Shipping (Middle East → India)', color: '#EF4444' },
-  { id: 'arc-2', from: [25.03, 121.56], to: [38.90, -77.03], label: 'Semiconductor Chips (Taiwan → USA)', color: '#38BDF8' },
-  { id: 'arc-3', from: [-23.55, -46.63], to: [50.11, 8.68], label: 'Lithium Raw Material (S.America → Europe)', color: '#F59E0B' },
-  { id: 'arc-4', from: [31.23, 121.47], to: [20.59, 78.96], label: 'Steel & Copper (China → India)', color: '#10B981' },
-  { id: 'arc-5', from: [-25.27, 133.77], to: [31.23, 121.47], label: 'Iron Ore Shipments (Australia → China)', color: '#00D09C' }
+/** Structural trade lanes that matter to Indian markets. */
+const TRADE_LANES: { id: string; from: [number, number]; to: [number, number]; label: string }[] = [
+  { id: 'crude', from: [26.5, 50.5], to: [19, 72.8], label: 'Crude oil: Gulf → India' },
+  { id: 'chips', from: [25, 121.6], to: [12.9, 77.6], label: 'Semiconductors: Taiwan → India' },
+  { id: 'coal', from: [-23.5, 151], to: [20.3, 86.6], label: 'Coking coal: Australia → India' },
+  { id: 'china', from: [31.2, 121.5], to: [19, 72.8], label: 'Electronics, APIs, solar: China → India' },
+  { id: 'it', from: [12.9, 77.6], to: [40.7, -74], label: 'IT services exports: India → US' }
 ];
 
-export const GlobalHeatmap: React.FC = () => {
-  const [selectedRegion, setSelectedRegion] = useState<HeatmapRegion>(ALL_GLOBAL_COUNTRIES[0]);
-  const [activeLayer, setActiveLayer] = useState<'ALL' | 'CRITICAL' | 'OPPORTUNITY' | 'ENERGY' | 'COMMODITIES' | 'TECH'>('ALL');
-  const [showFlowLines, setShowFlowLines] = useState<boolean>(true);
+const tone = (pct?: number) => {
+  if (pct == null) return '#64748b';
+  if (pct >= 1) return '#00b386';
+  if (pct >= 0) return '#34d399';
+  if (pct > -1) return '#f87171';
+  return '#dc2626';
+};
 
-  const filteredRegions = activeLayer === 'ALL'
-    ? ALL_GLOBAL_COUNTRIES
-    : ALL_GLOBAL_COUNTRIES.filter((r) => r.category === activeLayer || r.riskLevel === activeLayer);
+const icon = (color: string, label: string) =>
+  L.divIcon({
+    className: 'vt-marker',
+    html: `<div style="display:flex;flex-direction:column;align-items:center">
+      <span style="width:14px;height:14px;border-radius:50%;background:${color};border:2px solid rgba(255,255,255,.85);box-shadow:0 0 10px ${color}"></span>
+      <span style="margin-top:2px;padding:1px 6px;border-radius:999px;background:rgba(10,14,26,.85);color:#fff;font:700 10px/1.4 ui-monospace,monospace;white-space:nowrap">${label}</span>
+    </div>`,
+    iconSize: [70, 34],
+    iconAnchor: [35, 8]
+  });
+
+/** Follows the app theme class on <html> so the basemap matches light/dark mode. */
+function useLightTheme() {
+  const read = () => document.documentElement.classList.contains('light-theme');
+  const [light, setLight] = useState(read);
+  useEffect(() => {
+    const obs = new MutationObserver(() => setLight(read()));
+    obs.observe(document.documentElement, { attributes: true, attributeFilter: ['class'] });
+    return () => obs.disconnect();
+  }, []);
+  return light;
+}
+
+const FILTERS = ['All', 'Gaining', 'Falling'] as const;
+
+export const GlobalHeatmap: React.FC<Props> = ({ onSelectSymbol }) => {
+  const map = useApi(() => api.heatmap(), [], 120000);
+  const [code, setCode] = useState('IN');
+  const [filter, setFilter] = useState<(typeof FILTERS)[number]>('All');
+  const [lanes, setLanes] = useState(true);
+  const light = useLightTheme();
+  const country = COUNTRIES.find((c) => c.code === code)!;
+  const live = useMemo(() => map.data?.countries ?? {}, [map.data]);
+  const q = live[code];
+  const news = useApi(() => api.newsSearch(`${country.name} economy markets`, 6), [code]);
+
+  const visible = useMemo(
+    () =>
+      COUNTRIES.filter((c) => {
+        const p = live[c.code]?.change_pct;
+        if (filter === 'Gaining') return p != null && p >= 0;
+        if (filter === 'Falling') return p != null && p < 0;
+        return true;
+      }),
+    [live, filter]
+  );
+
+  const ranked = useMemo(
+    () => COUNTRIES.filter((c) => live[c.code]).sort((a, b) => live[b.code].change_pct - live[a.code].change_pct),
+    [live]
+  );
 
   return (
-    <div className="space-y-6">
-      {/* 1. Glassmorphic Control Bar */}
-      <div className="groww-card p-6 flex flex-col md:flex-row md:items-center justify-between gap-6 relative overflow-hidden">
-        <div className="space-y-1.5 z-10">
-          <div className="flex items-center space-x-2 text-[#00D09C] font-mono text-xs font-bold uppercase tracking-wider">
-            <Globe className="w-4 h-4 animate-pulse" />
-            <span>Institutional Macro Geospatial OS ({ALL_GLOBAL_COUNTRIES.length} Countries Live)</span>
+    <div className="space-y-5 fade-up">
+      <div className="groww-card p-5 sm:p-6 space-y-4">
+        <SectionHeader
+          icon={<Globe className="w-5 h-5" />}
+          title="Global Markets Map"
+          subtitle="Benchmark index moves by country, coloured by today’s change, with each market’s links to Indian sectors"
+        />
+        <div className="flex flex-wrap items-center gap-3">
+          <Segmented options={FILTERS} value={filter} onChange={setFilter} />
+          <label className="flex items-center gap-2 text-xs text-[var(--text-secondary)] cursor-pointer">
+            <input type="checkbox" checked={lanes} onChange={(e) => setLanes(e.target.checked)} /> Show trade lanes
+          </label>
+          <div className="flex items-center gap-2 text-[10px] text-[var(--text-muted)] ml-auto">
+            {[['≤ −1%', '#dc2626'], ['< 0%', '#f87171'], ['≥ 0%', '#34d399'], ['≥ 1%', '#00b386']].map(([l, c]) => (
+              <span key={l} className="flex items-center gap-1"><span className="w-2.5 h-2.5 rounded-full" style={{ background: c }} />{l}</span>
+            ))}
           </div>
-          <h1 className="text-2xl font-black text-[var(--text-primary)] font-sans">Worldwide Economic Risk Radar & Trade Flow Map</h1>
-          <p className="text-xs text-[var(--text-secondary)] max-w-xl">
-            Real-time geospatial vector monitoring across 22 global economies, central bank interest rate policies, maritime trade corridors, and portfolio impact nodes.
-          </p>
-        </div>
-
-        {/* Filter Layer Switcher Chips */}
-        <div className="flex items-center space-x-2 overflow-x-auto scrollbar-none bg-[var(--card-inner)] p-1.5 rounded-2xl border border-[var(--border-color)] z-10">
-          {(['ALL', 'CRITICAL', 'OPPORTUNITY', 'ENERGY', 'COMMODITIES', 'TECH'] as const).map((layer) => (
-            <button
-              key={layer}
-              onClick={() => setActiveLayer(layer)}
-              className={`px-3 py-1.5 rounded-xl text-xs font-mono font-bold whitespace-nowrap transition-all ${
-                activeLayer === layer ? 'bg-[#00D09C] text-[#0A0E1A] shadow-md' : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
-              }`}
-            >
-              {layer}
-            </button>
-          ))}
         </div>
       </div>
 
-      {/* 2. Interactive Leaflet Map Canvas & Side Inspector Grid */}
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-        {/* Left 2 Cols: High Precision Leaflet Map displaying 22 Global Countries */}
-        <div className="lg:col-span-2 groww-card overflow-hidden relative border border-[var(--border-color)] shadow-2xl rounded-3xl" style={{ height: '620px' }}>
-          <MapContainer
-            center={[18, 10]}
-            zoom={1.85}
-            minZoom={1.5}
-            maxZoom={6}
-            scrollWheelZoom={true}
-            className="w-full h-full z-10"
-            style={{ background: '#090C12' }}
-          >
+      {map.error && !map.data && <ErrorState message={`Global index data unavailable: ${map.error}`} onRetry={map.reload} />}
+
+      <div className="grid lg:grid-cols-3 gap-5">
+        <div className="lg:col-span-2 groww-card overflow-hidden h-[460px] sm:h-[540px] relative z-0">
+          <MapContainer center={[22, 60]} zoom={2} minZoom={2} worldCopyJump className="h-full w-full">
             <TileLayer
-              attribution='&copy; <a href="https://www.esri.com/">Esri</a> &mdash; World Dark Gray Base'
-              url="https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}"
+              key={light ? 'light' : 'dark'}
+              attribution="Tiles &copy; Esri &mdash; Esri, HERE, Garmin, &copy; OpenStreetMap contributors"
+              url={`https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_${light ? 'Light' : 'Dark'}_Gray_Base/MapServer/tile/{z}/{y}/{x}`}
               maxZoom={16}
             />
-
-            {/* Trade Flow Vector Lines */}
-            {showFlowLines && SUPPLY_FLOW_ARCS.map((arc) => (
-              <Polyline
-                key={arc.id}
-                positions={[arc.from, arc.to]}
-                pathOptions={{
-                  color: arc.color,
-                  weight: 2.5,
-                  dashArray: '6, 8',
-                  opacity: 0.75
-                }}
-              />
-            ))}
-
-            {/* Custom Glowing Country Pins */}
-            {filteredRegions.map((region) => (
-              <Marker
-                key={region.id}
-                position={[region.lat, region.lng]}
-                icon={createCustomIcon(region.color, region.shortLabel, region.riskLevel === 'CRITICAL')}
-                eventHandlers={{
-                  click: () => setSelectedRegion(region)
-                }}
-              >
-                <Popup className="leaflet-popup-dark">
-                  <div className="p-2 max-w-xs text-xs font-sans text-gray-200 space-y-1">
-                    <div className="flex items-center justify-between">
-                      <span className="font-extrabold text-white text-sm">{region.name}</span>
-                      <span className={`text-[10px] px-2 py-0.5 rounded-full font-mono font-bold ${
-                        region.riskLevel === 'CRITICAL' ? 'bg-red-500/20 text-red-400 border border-red-500/40' : 'bg-[#00D09C]/20 text-[#00D09C] border border-[#00D09C]/40'
-                      }`}>
-                        {region.riskLevel}
-                      </span>
-                    </div>
-                    <p className="font-bold text-[#00D09C]">{region.eventTitle}</p>
-                    <p className="text-slate-300 text-[11px] leading-relaxed">{region.impactSummary}</p>
-                  </div>
-                </Popup>
-              </Marker>
-            ))}
-          </MapContainer>
-
-          {/* Floating Map Controls & Flow Toggle */}
-          <div className="absolute top-4 right-4 z-20 bg-[var(--card-bg)]/90 border border-[var(--border-color)] backdrop-blur-md p-2 rounded-xl shadow-2xl flex items-center space-x-2 text-xs font-mono">
-            <button
-              onClick={() => setShowFlowLines(!showFlowLines)}
-              className={`px-3 py-1.5 rounded-lg font-bold flex items-center space-x-1.5 transition-all ${
-                showFlowLines ? 'bg-[#00D09C]/20 text-[#00D09C] border border-[#00D09C]/40' : 'bg-[var(--card-inner)] text-slate-400'
-              }`}
-            >
-              <Navigation className="w-3.5 h-3.5" />
-              <span>{showFlowLines ? 'Hide Supply Arcs' : 'Show Supply Arcs'}</span>
-            </button>
-          </div>
-
-          {/* Floating Live Macro Status Dock */}
-          <div className="absolute bottom-4 left-4 z-20 bg-[var(--card-bg)]/90 border border-[var(--border-color)] backdrop-blur-md p-3.5 rounded-2xl shadow-2xl text-xs max-w-xs space-y-2">
-            <div className="flex items-center justify-between">
-              <span className="font-bold text-[var(--text-primary)] flex items-center space-x-1.5">
-                <ShieldAlert className="w-4 h-4 text-amber-400" />
-                <span>Geopolitical Trade Radar</span>
-              </span>
-              <span className="text-[10px] font-mono text-[#00D09C] font-bold flex items-center space-x-1">
-                <RefreshCw className="w-2.5 h-2.5 animate-spin" />
-                <span>{filteredRegions.length} Active Pins</span>
-              </span>
-            </div>
-            <p className="text-[11px] text-[var(--text-secondary)] leading-relaxed">
-              Dashed arcs show high-volume commodity & semiconductor trade flows connecting global manufacturing hubs.
-            </p>
-          </div>
-        </div>
-
-        {/* Right 1 Col: Selected Country Deep Inspector Drawer */}
-        <div className="groww-card p-6 space-y-5 flex flex-col justify-between rounded-3xl border border-[var(--border-color)]">
-          <div className="space-y-4">
-            <div className="border-b border-[var(--border-color)] pb-3">
-              <div className="flex items-center justify-between">
-                <span className="text-[10px] font-mono uppercase text-[#00D09C] font-bold">Selected Macro Node</span>
-                <span className={`text-[10px] font-mono font-extrabold px-3 py-1 rounded-full ${
-                  selectedRegion.riskLevel === 'CRITICAL' ? 'bg-red-500/20 text-red-400 border border-red-500/40' : 'bg-[#00D09C]/20 text-[#00D09C] border border-[#00D09C]/40'
-                }`}>
-                  {selectedRegion.riskLevel}
-                </span>
-              </div>
-              <h2 className="text-lg font-black text-[var(--text-primary)] mt-1">{selectedRegion.name}</h2>
-            </div>
-
-            {/* Risk Gauge Meter */}
-            <div className="space-y-2 bg-[var(--card-inner)] p-3.5 rounded-2xl border border-[var(--border-color)] font-mono text-xs">
-              <div className="flex items-center justify-between font-bold">
-                <span className="text-[var(--text-secondary)]">Regional Risk Magnitude</span>
-                <span className={selectedRegion.riskScore > 70 ? 'text-red-400' : 'text-[#00D09C]'}>
-                  {selectedRegion.riskScore} / 100
-                </span>
-              </div>
-              <div className="w-full h-2 rounded-full bg-slate-800 overflow-hidden flex">
-                <div
-                  className={`h-full ${selectedRegion.riskScore > 70 ? 'bg-red-500' : 'bg-[#00D09C]'}`}
-                  style={{ width: `${selectedRegion.riskScore}%` }}
-                ></div>
-              </div>
-            </div>
-
-            {/* Event Description */}
-            <div className="space-y-1.5">
-              <h4 className="font-extrabold text-xs text-[#00D09C] font-mono">{selectedRegion.eventTitle}</h4>
-              <p className="text-xs text-[var(--text-secondary)] leading-relaxed bg-[var(--card-inner)] p-3.5 rounded-2xl border border-[var(--border-color)]">
-                {selectedRegion.impactSummary}
-              </p>
-            </div>
-
-            {/* Live Market Metric */}
-            <div className="flex items-center justify-between text-xs font-mono bg-[var(--card-inner)] p-3.5 rounded-2xl border border-[var(--border-color)]">
-              <span className="text-[var(--text-secondary)] font-medium">{selectedRegion.marketMetric}</span>
-              <span className={`font-bold flex items-center ${selectedRegion.isPositive ? 'text-[#00D09C]' : 'text-red-500'}`}>
-                {selectedRegion.isPositive ? <TrendingUp className="w-3.5 h-3.5 mr-0.5" /> : <TrendingDown className="w-3.5 h-3.5 mr-0.5" />}
-                {selectedRegion.changeStr}
-              </span>
-            </div>
-
-            {/* AI Action Recommendation */}
-            <div className="space-y-1.5">
-              <div className="text-[10px] font-mono text-amber-400 font-bold uppercase flex items-center space-x-1">
-                <Zap className="w-3.5 h-3.5" />
-                <span>AI Portfolio Hedging Action</span>
-              </div>
-              <p className="text-xs text-[var(--text-primary)] font-medium leading-relaxed bg-amber-500/10 p-3 rounded-2xl border border-amber-500/30">
-                {selectedRegion.aiActionRecommendation}
-              </p>
-            </div>
-          </div>
-
-          {/* Affected Stock Badges */}
-          <div className="pt-3 border-t border-[var(--border-color)] space-y-2">
-            <div className="text-[10px] font-mono text-[var(--text-secondary)] uppercase font-bold">Affected Portfolio Holdings</div>
-            <div className="flex flex-wrap gap-1.5">
-              {selectedRegion.affectedStocks.map((stk, i) => (
-                <span key={i} className="text-xs font-mono font-bold px-3 py-1 rounded-full bg-[#00D09C]/15 text-[#00D09C] border border-[#00D09C]/30 flex items-center space-x-1">
-                  <span>{stk}</span>
-                  <ArrowUpRight className="w-3 h-3" />
-                </span>
+            {lanes &&
+              TRADE_LANES.map((l) => (
+                <Polyline key={l.id} positions={[l.from, l.to]} pathOptions={{ color: '#6366f1', weight: 2, dashArray: '6 6', opacity: 0.7 }}>
+                  <Tooltip sticky>{l.label}</Tooltip>
+                </Polyline>
               ))}
+            {visible.map((c) => {
+              const lq = live[c.code];
+              return (
+                <Marker
+                  key={c.code}
+                  position={[c.lat, c.lng]}
+                  icon={icon(tone(lq?.change_pct), `${c.code} ${lq ? lq.change_pct_str : '—'}`)}
+                  eventHandlers={{ click: () => setCode(c.code) }}
+                >
+                  <Popup>
+                    <strong>{c.name}</strong>
+                    <br />
+                    {c.index}: {lq ? `${formatNumber(lq.price)} (${lq.change_pct_str})` : 'no data'}
+                  </Popup>
+                </Marker>
+              );
+            })}
+          </MapContainer>
+        </div>
+
+        <div className="space-y-5">
+          <div className="groww-card p-5 space-y-3 fade-up" key={code}>
+            <div className="flex items-center justify-between">
+              <h3 className="font-bold">{country.name}</h3>
+              {q && <span className="chip">{q.market_state === 'OPEN' ? 'Open' : 'Closed'}</span>}
             </div>
+            <div>
+              <div className="text-[11px] text-[var(--text-secondary)]">{country.index}</div>
+              {q ? (
+                <div className="text-2xl font-mono font-bold tabular-nums">
+                  {formatNumber(q.price)} <Change value={q.change_pct} text={q.change_pct_str} className="text-sm" />
+                </div>
+              ) : (
+                <div className="text-sm text-[var(--text-muted)]">{map.data ? 'No live quote' : 'Loading…'}</div>
+              )}
+            </div>
+            <p className="text-xs text-[var(--text-secondary)] leading-relaxed">{country.link}</p>
+            <div className="flex flex-wrap gap-1.5">
+              {country.sectors.map((s) => <span key={s} className="chip">{s}</span>)}
+            </div>
+            {country.stocks.length > 0 && (
+              <div className="flex flex-wrap gap-1.5">
+                {country.stocks.map((s) => (
+                  <button key={s} onClick={() => onSelectSymbol(s)} className="chip hover:text-brand">{s}</button>
+                ))}
+              </div>
+            )}
+            {q && (
+              <button onClick={() => onSelectSymbol(q.symbol)} className="btn-ghost text-xs w-full flex items-center justify-center gap-1.5">
+                <LineChart className="w-3.5 h-3.5" /> Open {country.index} chart
+              </button>
+            )}
+          </div>
+
+          <div className="groww-card p-5 space-y-2.5">
+            <h3 className="font-bold text-sm">Latest from {country.name}</h3>
+            {!news.data && !news.error && <SkeletonRows rows={3} className="h-8" />}
+            {news.data?.items.length === 0 && <p className="text-xs text-[var(--text-muted)]">No recent headlines.</p>}
+            {news.data?.items.slice(0, 5).map((n) => (
+              <a key={n.id} href={n.link} target="_blank" rel="noopener noreferrer" className="block text-xs hover:text-brand">
+                <span className="font-semibold leading-snug">{n.title}</span>
+                <span className="text-[var(--text-muted)]"> · {n.source} · {timeAgo(n.published)} <ExternalLink className="w-3 h-3 inline" /></span>
+              </a>
+            ))}
           </div>
         </div>
+      </div>
+
+      <div className="groww-card p-5 space-y-3">
+        <h3 className="font-bold text-sm">Today’s ranking</h3>
+        {!map.data ? <SkeletonRows rows={2} className="h-8" /> : (
+          <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-2">
+            {ranked.map((c) => (
+              <button
+                key={c.code}
+                onClick={() => setCode(c.code)}
+                className={`card-inner p-2.5 text-left ${c.code === code ? 'border-[var(--brand)]' : ''}`}
+              >
+                <div className="text-[11px] font-semibold truncate">{c.name}</div>
+                <Change value={live[c.code].change_pct} text={live[c.code].change_pct_str} icon={false} className="text-xs" />
+              </button>
+            ))}
+          </div>
+        )}
       </div>
     </div>
   );

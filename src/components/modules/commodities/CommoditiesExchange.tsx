@@ -1,104 +1,86 @@
 import React, { useState } from 'react';
-import { COMMODITIES_EXCHANGE_LIST } from '../../../data/mockData';
-import { Flame, TrendingUp, TrendingDown } from 'lucide-react';
+import { Flame, LineChart } from 'lucide-react';
+import { api, type CommodityQuote } from '../../../services/api';
+import { useApi } from '../../../hooks/useApi';
+import { formatNumber } from '../../../lib/format';
+import { Change, ErrorState, LiveBadge, SectionHeader, Segmented, SkeletonRows, Sparkline } from '../../ui';
 
-export const CommoditiesExchange: React.FC = () => {
-  const [selectedCategory, setSelectedCategory] = useState<string>('ALL');
+interface Props {
+  onSelectSymbol: (symbol: string) => void;
+}
 
-  const categories = ['ALL', 'Energy', 'Precious Metals', 'Industrial Metals'];
+const CATEGORIES = ['All', 'Energy', 'Precious Metals', 'Industrial Metals', 'Agriculture'] as const;
+type Cat = (typeof CATEGORIES)[number];
 
-  const filteredCommodities = COMMODITIES_EXCHANGE_LIST.filter((c: any) => {
-    if (selectedCategory === 'ALL') return true;
-    return c.category === selectedCategory;
-  });
+/** Position of the last price inside the recent intraday range, 0–100. */
+const rangePos = (c: CommodityQuote) =>
+  c.range_low != null && c.range_high != null && c.range_high > c.range_low
+    ? ((c.price - c.range_low) / (c.range_high - c.range_low)) * 100
+    : 50;
+
+export const CommoditiesExchange: React.FC<Props> = ({ onSelectSymbol }) => {
+  const feed = useApi(() => api.commodities(), [], 60000);
+  const [cat, setCat] = useState<Cat>('All');
+  const items = (feed.data?.items ?? []).filter((c) => cat === 'All' || c.category === cat);
+  const state = feed.data?.items.find((c) => c.id === 'brent')?.market_state;
 
   return (
-    <div className="space-y-6">
-      {/* Header & Category Pills */}
-      <div className="groww-card p-5 flex flex-col md:flex-row md:items-center justify-between gap-4">
-        <div>
-          <div className="flex items-center space-x-2">
-            <Flame className="w-5 h-5 text-amber-400" />
-            <h2 className="text-base font-bold text-white font-sans uppercase tracking-wider">Global Commodities Exchange Terminal</h2>
-            <span className="text-xs font-mono font-bold px-3 py-1 rounded-full bg-[#00D09C]/15 text-[#00D09C] border border-[#00D09C]/30">
-              Live Spot & Futures
-            </span>
-          </div>
-          <p className="text-xs text-slate-400 mt-1">Real-time commodity prices, supply deficit risk meters, and downstream sector exposure.</p>
-        </div>
-
-        {/* Category Pills */}
-        <div className="flex items-center space-x-2 overflow-x-auto scrollbar-none">
-          {categories.map((cat: string) => (
-            <button
-              key={cat}
-              onClick={() => setSelectedCategory(cat)}
-              className={`groww-pill-tab text-xs font-bold whitespace-nowrap ${
-                selectedCategory === cat ? 'groww-pill-tab-active' : 'groww-pill-tab-inactive'
-              }`}
-            >
-              {cat}
-            </button>
-          ))}
-        </div>
+    <div className="space-y-5 fade-up">
+      <div className="groww-card p-5 sm:p-6 space-y-4">
+        <SectionHeader
+          icon={<Flame className="w-5 h-5" />}
+          title="Commodities"
+          subtitle="Front-month futures for energy, metals and agriculture, with the Indian sectors each one feeds into"
+          right={feed.data && <LiveBadge state={state} stale={feed.data.stale} updatedAt={feed.updatedAt} />}
+        />
+        <Segmented options={CATEGORIES} value={cat} onChange={setCat} />
       </div>
 
-      {/* Commodities Grid */}
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-        {filteredCommodities.map((item: any) => (
-          <div key={item.symbol} className="groww-card p-5 space-y-4 groww-card-hover flex flex-col justify-between">
-            <div>
-              <div className="flex items-center justify-between mb-2">
-                <div>
-                  <span className="font-bold text-base text-white">{item.name}</span>
-                  <span className="text-xs text-slate-400 font-mono ml-2">({item.unit})</span>
-                </div>
-                <span className={`text-[10px] font-mono font-bold px-2.5 py-0.5 rounded-full ${
-                  item.supplyRiskStatus === 'HIGH DEFICIT' ? 'bg-red-500/20 text-red-400' : 'bg-[#00D09C]/20 text-[#00D09C]'
-                }`}>
-                  {item.supplyRiskStatus}
-                </span>
-              </div>
+      {feed.error && !feed.data && <ErrorState message={`Commodity prices unavailable: ${feed.error}`} onRetry={feed.reload} />}
+      {!feed.data && !feed.error && <SkeletonRows rows={4} className="h-40" />}
 
-              {/* Price & 24h High/Low */}
-              <div className="grid grid-cols-3 gap-3 p-4 rounded-xl bg-[#1A2234]/80 border border-slate-800 font-mono text-xs my-3">
-                <div>
-                  <span className="text-slate-400 text-[10px] block">SPOT PRICE</span>
-                  <span className="font-bold text-white text-base">{item.price}</span>
-                </div>
-                <div>
-                  <span className="text-slate-400 text-[10px] block">24H CHANGE</span>
-                  <span className={`font-bold text-sm flex items-center ${item.isPositive ? 'text-[#00D09C]' : 'text-red-400'}`}>
-                    {item.isPositive ? <TrendingUp className="w-3.5 h-3.5 mr-0.5" /> : <TrendingDown className="w-3.5 h-3.5 mr-0.5" />}
-                    {item.change}
-                  </span>
-                </div>
-                <div>
-                  <span className="text-slate-400 text-[10px] block">24H HIGH / LOW</span>
-                  <span className="text-slate-200 text-xs font-bold">{item.high24h} / {item.low24h}</span>
-                </div>
+      <div className="grid sm:grid-cols-2 xl:grid-cols-3 gap-4">
+        {items.map((c) => (
+          <div key={c.id} className="groww-card p-5 space-y-4 flex flex-col">
+            <div className="flex items-start justify-between gap-2">
+              <div>
+                <div className="font-bold">{c.name}</div>
+                <div className="text-[11px] text-[var(--text-secondary)]">{c.unit} · {c.yf}</div>
               </div>
-
-              {/* AI Driver Explanation */}
-              <p className="text-xs text-slate-300 leading-relaxed bg-[#0A0E1A] p-3 rounded-xl border border-slate-800 mb-3">
-                {item.aiDriverSummary}
-              </p>
+              <span className="chip">{c.category}</span>
             </div>
-
-            {/* Affected Sectors */}
-            <div className="pt-3 border-t border-slate-800">
-              <span className="text-[10px] font-mono uppercase text-slate-400 block mb-1.5 font-bold">Downstream Industry Exposure:</span>
-              <div className="flex flex-wrap gap-1.5">
-                {item.sectorExposure.map((sec: string, i: number) => (
-                  <span key={i} className="text-[10px] font-mono bg-slate-800 text-slate-300 px-2.5 py-1 rounded-full font-semibold">
-                    {sec}
-                  </span>
-                ))}
+            <div className="flex items-end justify-between gap-3">
+              <div>
+                <div className="text-2xl font-bold font-mono tabular-nums">{formatNumber(c.price, 2, 'en-US')}</div>
+                <Change value={c.change_pct} text={`${c.change_str} (${c.change_pct_str})`} className="text-sm" />
               </div>
+              <Sparkline data={c.sparkline} positive={c.is_positive} width={110} height={40} />
+            </div>
+            {c.range_low != null && c.range_high != null && (
+              <div className="space-y-1">
+                <div className="flex justify-between text-[10px] text-[var(--text-muted)] font-mono">
+                  <span>{formatNumber(c.range_low, 2, 'en-US')}</span>
+                  <span>Session range</span>
+                  <span>{formatNumber(c.range_high, 2, 'en-US')}</span>
+                </div>
+                <div className="h-1.5 rounded-full bg-[var(--card-inner)] relative">
+                  <div className="absolute top-1/2 -translate-y-1/2 w-2.5 h-2.5 rounded-full bg-[var(--brand)]" style={{ left: `calc(${rangePos(c)}% - 5px)` }} />
+                </div>
+              </div>
+            )}
+            <div className="pt-3 border-t border-[var(--border-color)] mt-auto space-y-2">
+              <div className="text-[10px] uppercase tracking-wider font-semibold text-[var(--text-muted)]">Indian sectors exposed</div>
+              <div className="flex flex-wrap gap-1.5">
+                {c.exposure.map((e) => <span key={e} className="chip">{e}</span>)}
+              </div>
+              <button onClick={() => onSelectSymbol(c.yf)} className="btn-ghost text-xs w-full flex items-center justify-center gap-1.5">
+                <LineChart className="w-3.5 h-3.5" /> Open chart
+              </button>
             </div>
           </div>
         ))}
       </div>
+      <p className="text-[11px] text-[var(--text-muted)]">Prices are front-month futures quoted in US dollars. Quotes may be delayed by the exchange.</p>
     </div>
   );
 };

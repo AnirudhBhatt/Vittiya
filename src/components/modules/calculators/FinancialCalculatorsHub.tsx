@@ -177,17 +177,17 @@ export const FinancialCalculatorsHub: React.FC = () => {
 
   const getDonutData = (invested: number, returns: number, investedLabel: string, returnsLabel: string) => [
     { name: investedLabel, value: Math.round(invested), color: '#38BDF8' },
-    { name: returnsLabel, value: Math.round(returns), color: '#00D09C' }
+    { name: returnsLabel, value: Math.round(returns), color: 'var(--brand)' }
   ];
 
   return (
     <div className="space-y-6">
       {/* Header Banner */}
-      <div className="groww-card p-6 flex flex-col md:flex-row md:items-center justify-between gap-6 relative overflow-hidden bg-gradient-to-r from-[var(--card-bg)] via-[var(--card-inner)] to-[#00D09C]/10 border border-[#00D09C]/30 shadow-2xl rounded-3xl">
+      <div className="groww-card p-6 flex flex-col md:flex-row md:items-center justify-between gap-6 relative overflow-hidden bg-gradient-to-r from-[var(--card-bg)] via-[var(--card-inner)] to-[var(--brand)]/10 border border-[var(--brand)]/30 shadow-2xl rounded-3xl">
         <div className="space-y-1.5 z-10">
-          <div className="flex items-center space-x-2 text-[#00D09C] font-mono text-xs font-bold uppercase tracking-wider">
+          <div className="flex items-center space-x-2 text-[var(--brand)] font-mono text-xs font-bold uppercase tracking-wider">
             <Calculator className="w-4 h-4" />
-            <span>Groww Style Financial Tools Engine</span>
+            <span>Personal finance toolkit</span>
           </div>
           <h1 className="text-2xl font-black text-[var(--text-primary)] font-sans">
             Financial & Investment Calculators Hub
@@ -212,8 +212,8 @@ export const FinancialCalculatorsHub: React.FC = () => {
                 onClick={() => setSelectedCalc(calc.id)}
                 className={`w-full text-left p-3 rounded-2xl transition-all flex items-center justify-between group ${
                   selectedCalc === calc.id
-                    ? 'bg-[#00D09C] text-[#0A0E1A] font-bold shadow-md'
-                    : 'bg-[var(--card-inner)] text-[var(--text-primary)] hover:border-[#00D09C]/40 border border-transparent'
+                    ? 'bg-[var(--brand)] text-[#0A0E1A] font-bold shadow-md'
+                    : 'bg-[var(--card-inner)] text-[var(--text-primary)] hover:border-[var(--brand)]/40 border border-transparent'
                 }`}
               >
                 <div>
@@ -222,7 +222,7 @@ export const FinancialCalculatorsHub: React.FC = () => {
                     {calc.subtitle}
                   </div>
                 </div>
-                <ChevronRight className={`w-4 h-4 shrink-0 ${selectedCalc === calc.id ? 'text-[#0A0E1A]' : 'text-slate-400 group-hover:text-[#00D09C]'}`} />
+                <ChevronRight className={`w-4 h-4 shrink-0 ${selectedCalc === calc.id ? 'text-[#0A0E1A]' : 'text-[var(--text-secondary)] group-hover:text-[var(--brand)]'}`} />
               </button>
             ))}
           </div>
@@ -234,7 +234,7 @@ export const FinancialCalculatorsHub: React.FC = () => {
           {selectedCalc === 'SIP' && (
             <div className="space-y-6">
               <div className="border-b border-[var(--border-color)] pb-3">
-                <span className="text-[10px] font-mono uppercase text-[#00D09C] font-bold">Systematic Investment Plan</span>
+                <span className="text-[10px] font-mono uppercase text-[var(--brand)] font-bold">Systematic Investment Plan</span>
                 <h2 className="text-xl font-black text-[var(--text-primary)] mt-0.5">SIP Calculator</h2>
               </div>
               <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
@@ -242,28 +242,28 @@ export const FinancialCalculatorsHub: React.FC = () => {
                   <div className="space-y-2">
                     <div className="flex justify-between items-center text-xs font-mono">
                       <span className="text-[var(--text-secondary)]">Monthly Investment</span>
-                      <span className="font-extrabold text-[#00D09C] text-sm">₹{sipMonthly.toLocaleString('en-IN')}</span>
+                      <span className="font-extrabold text-[var(--brand)] text-sm">₹{sipMonthly.toLocaleString('en-IN')}</span>
                     </div>
-                    <input type="range" min={500} max={100000} step={500} value={sipMonthly} onChange={(e) => setSipMonthly(Number(e.target.value))} className="w-full accent-[#00D09C] cursor-pointer" />
+                    <input type="range" min={500} max={100000} step={500} value={sipMonthly} onChange={(e) => setSipMonthly(Number(e.target.value))} className="w-full accent-[var(--brand)] cursor-pointer" />
                   </div>
                   <div className="space-y-2">
                     <div className="flex justify-between items-center text-xs font-mono">
                       <span className="text-[var(--text-secondary)]">Expected Return Rate (p.a.)</span>
-                      <span className="font-extrabold text-[#00D09C] text-sm">{sipRate}%</span>
+                      <span className="font-extrabold text-[var(--brand)] text-sm">{sipRate}%</span>
                     </div>
-                    <input type="range" min={5} max={25} step={0.5} value={sipRate} onChange={(e) => setSipRate(Number(e.target.value))} className="w-full accent-[#00D09C] cursor-pointer" />
+                    <input type="range" min={5} max={25} step={0.5} value={sipRate} onChange={(e) => setSipRate(Number(e.target.value))} className="w-full accent-[var(--brand)] cursor-pointer" />
                   </div>
                   <div className="space-y-2">
                     <div className="flex justify-between items-center text-xs font-mono">
                       <span className="text-[var(--text-secondary)]">Time Period (Years)</span>
-                      <span className="font-extrabold text-[#00D09C] text-sm">{sipYears} Yrs</span>
+                      <span className="font-extrabold text-[var(--brand)] text-sm">{sipYears} Yrs</span>
                     </div>
-                    <input type="range" min={1} max={30} step={1} value={sipYears} onChange={(e) => setSipYears(Number(e.target.value))} className="w-full accent-[#00D09C] cursor-pointer" />
+                    <input type="range" min={1} max={30} step={1} value={sipYears} onChange={(e) => setSipYears(Number(e.target.value))} className="w-full accent-[var(--brand)] cursor-pointer" />
                   </div>
                   <div className="bg-[var(--card-inner)] p-4 rounded-2xl border border-[var(--border-color)] space-y-2 font-mono text-xs">
-                    <div className="flex justify-between text-slate-400"><span>Invested Amount:</span><span className="font-bold text-[var(--text-primary)]">₹{Math.round(sipInvested).toLocaleString('en-IN')}</span></div>
-                    <div className="flex justify-between text-[#00D09C]"><span>Est. Wealth Returns:</span><span className="font-bold">₹{Math.round(sipEstReturns).toLocaleString('en-IN')}</span></div>
-                    <div className="pt-2 border-t border-[var(--border-color)] flex justify-between text-sm font-extrabold text-[var(--text-primary)]"><span>Total Maturity Value:</span><span className="text-[#00D09C]">₹{Math.round(sipMaturity).toLocaleString('en-IN')}</span></div>
+                    <div className="flex justify-between text-[var(--text-secondary)]"><span>Invested Amount:</span><span className="font-bold text-[var(--text-primary)]">₹{Math.round(sipInvested).toLocaleString('en-IN')}</span></div>
+                    <div className="flex justify-between text-[var(--brand)]"><span>Est. Wealth Returns:</span><span className="font-bold">₹{Math.round(sipEstReturns).toLocaleString('en-IN')}</span></div>
+                    <div className="pt-2 border-t border-[var(--border-color)] flex justify-between text-sm font-extrabold text-[var(--text-primary)]"><span>Total Maturity Value:</span><span className="text-[var(--brand)]">₹{Math.round(sipMaturity).toLocaleString('en-IN')}</span></div>
                   </div>
                 </div>
                 <div className="flex flex-col items-center justify-center bg-[var(--card-inner)] p-4 rounded-2xl border border-[var(--border-color)]">
@@ -284,7 +284,7 @@ export const FinancialCalculatorsHub: React.FC = () => {
           {selectedCalc === 'FD' && (
             <div className="space-y-6">
               <div className="border-b border-[var(--border-color)] pb-3">
-                <span className="text-[10px] font-mono uppercase text-[#00D09C] font-bold">Fixed Deposit</span>
+                <span className="text-[10px] font-mono uppercase text-[var(--brand)] font-bold">Fixed Deposit</span>
                 <h2 className="text-xl font-black text-[var(--text-primary)] mt-0.5">FD Calculator</h2>
               </div>
               <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
@@ -292,28 +292,28 @@ export const FinancialCalculatorsHub: React.FC = () => {
                   <div className="space-y-2">
                     <div className="flex justify-between items-center text-xs font-mono">
                       <span className="text-[var(--text-secondary)]">Total Deposit Amount</span>
-                      <span className="font-extrabold text-[#00D09C] text-sm">₹{fdDeposit.toLocaleString('en-IN')}</span>
+                      <span className="font-extrabold text-[var(--brand)] text-sm">₹{fdDeposit.toLocaleString('en-IN')}</span>
                     </div>
-                    <input type="range" min={5000} max={1000000} step={5000} value={fdDeposit} onChange={(e) => setFdDeposit(Number(e.target.value))} className="w-full accent-[#00D09C] cursor-pointer" />
+                    <input type="range" min={5000} max={1000000} step={5000} value={fdDeposit} onChange={(e) => setFdDeposit(Number(e.target.value))} className="w-full accent-[var(--brand)] cursor-pointer" />
                   </div>
                   <div className="space-y-2">
                     <div className="flex justify-between items-center text-xs font-mono">
                       <span className="text-[var(--text-secondary)]">Interest Rate (p.a.)</span>
-                      <span className="font-extrabold text-[#00D09C] text-sm">{fdRate}%</span>
+                      <span className="font-extrabold text-[var(--brand)] text-sm">{fdRate}%</span>
                     </div>
-                    <input type="range" min={3} max={10} step={0.1} value={fdRate} onChange={(e) => setFdRate(Number(e.target.value))} className="w-full accent-[#00D09C] cursor-pointer" />
+                    <input type="range" min={3} max={10} step={0.1} value={fdRate} onChange={(e) => setFdRate(Number(e.target.value))} className="w-full accent-[var(--brand)] cursor-pointer" />
                   </div>
                   <div className="space-y-2">
                     <div className="flex justify-between items-center text-xs font-mono">
                       <span className="text-[var(--text-secondary)]">Tenure (Years)</span>
-                      <span className="font-extrabold text-[#00D09C] text-sm">{fdYears} Yrs</span>
+                      <span className="font-extrabold text-[var(--brand)] text-sm">{fdYears} Yrs</span>
                     </div>
-                    <input type="range" min={1} max={10} step={1} value={fdYears} onChange={(e) => setFdYears(Number(e.target.value))} className="w-full accent-[#00D09C] cursor-pointer" />
+                    <input type="range" min={1} max={10} step={1} value={fdYears} onChange={(e) => setFdYears(Number(e.target.value))} className="w-full accent-[var(--brand)] cursor-pointer" />
                   </div>
                   <div className="bg-[var(--card-inner)] p-4 rounded-2xl border border-[var(--border-color)] space-y-2 font-mono text-xs">
-                    <div className="flex justify-between text-slate-400"><span>Principal Deposit:</span><span className="font-bold text-[var(--text-primary)]">₹{Math.round(fdDeposit).toLocaleString('en-IN')}</span></div>
-                    <div className="flex justify-between text-[#00D09C]"><span>Interest Earned:</span><span className="font-bold">₹{Math.round(fdInterest).toLocaleString('en-IN')}</span></div>
-                    <div className="pt-2 border-t border-[var(--border-color)] flex justify-between text-sm font-extrabold text-[var(--text-primary)]"><span>Maturity Value:</span><span className="text-[#00D09C]">₹{Math.round(fdMaturity).toLocaleString('en-IN')}</span></div>
+                    <div className="flex justify-between text-[var(--text-secondary)]"><span>Principal Deposit:</span><span className="font-bold text-[var(--text-primary)]">₹{Math.round(fdDeposit).toLocaleString('en-IN')}</span></div>
+                    <div className="flex justify-between text-[var(--brand)]"><span>Interest Earned:</span><span className="font-bold">₹{Math.round(fdInterest).toLocaleString('en-IN')}</span></div>
+                    <div className="pt-2 border-t border-[var(--border-color)] flex justify-between text-sm font-extrabold text-[var(--text-primary)]"><span>Maturity Value:</span><span className="text-[var(--brand)]">₹{Math.round(fdMaturity).toLocaleString('en-IN')}</span></div>
                   </div>
                 </div>
                 <div className="flex flex-col items-center justify-center bg-[var(--card-inner)] p-4 rounded-2xl border border-[var(--border-color)]">
@@ -334,7 +334,7 @@ export const FinancialCalculatorsHub: React.FC = () => {
           {selectedCalc === 'LUMPSUM' && (
             <div className="space-y-6">
               <div className="border-b border-[var(--border-color)] pb-3">
-                <span className="text-[10px] font-mono uppercase text-[#00D09C] font-bold">One-Time Wealth Investment</span>
+                <span className="text-[10px] font-mono uppercase text-[var(--brand)] font-bold">One-Time Wealth Investment</span>
                 <h2 className="text-xl font-black text-[var(--text-primary)] mt-0.5">Lumpsum Calculator</h2>
               </div>
               <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
@@ -342,28 +342,28 @@ export const FinancialCalculatorsHub: React.FC = () => {
                   <div className="space-y-2">
                     <div className="flex justify-between items-center text-xs font-mono">
                       <span className="text-[var(--text-secondary)]">Total Investment Amount</span>
-                      <span className="font-extrabold text-[#00D09C] text-sm">₹{lumpAmount.toLocaleString('en-IN')}</span>
+                      <span className="font-extrabold text-[var(--brand)] text-sm">₹{lumpAmount.toLocaleString('en-IN')}</span>
                     </div>
-                    <input type="range" min={10000} max={5000000} step={10000} value={lumpAmount} onChange={(e) => setLumpAmount(Number(e.target.value))} className="w-full accent-[#00D09C] cursor-pointer" />
+                    <input type="range" min={10000} max={5000000} step={10000} value={lumpAmount} onChange={(e) => setLumpAmount(Number(e.target.value))} className="w-full accent-[var(--brand)] cursor-pointer" />
                   </div>
                   <div className="space-y-2">
                     <div className="flex justify-between items-center text-xs font-mono">
                       <span className="text-[var(--text-secondary)]">Expected Return Rate (p.a.)</span>
-                      <span className="font-extrabold text-[#00D09C] text-sm">{lumpRate}%</span>
+                      <span className="font-extrabold text-[var(--brand)] text-sm">{lumpRate}%</span>
                     </div>
-                    <input type="range" min={5} max={25} step={0.5} value={lumpRate} onChange={(e) => setLumpRate(Number(e.target.value))} className="w-full accent-[#00D09C] cursor-pointer" />
+                    <input type="range" min={5} max={25} step={0.5} value={lumpRate} onChange={(e) => setLumpRate(Number(e.target.value))} className="w-full accent-[var(--brand)] cursor-pointer" />
                   </div>
                   <div className="space-y-2">
                     <div className="flex justify-between items-center text-xs font-mono">
                       <span className="text-[var(--text-secondary)]">Time Period (Years)</span>
-                      <span className="font-extrabold text-[#00D09C] text-sm">{lumpYears} Yrs</span>
+                      <span className="font-extrabold text-[var(--brand)] text-sm">{lumpYears} Yrs</span>
                     </div>
-                    <input type="range" min={1} max={30} step={1} value={lumpYears} onChange={(e) => setLumpYears(Number(e.target.value))} className="w-full accent-[#00D09C] cursor-pointer" />
+                    <input type="range" min={1} max={30} step={1} value={lumpYears} onChange={(e) => setLumpYears(Number(e.target.value))} className="w-full accent-[var(--brand)] cursor-pointer" />
                   </div>
                   <div className="bg-[var(--card-inner)] p-4 rounded-2xl border border-[var(--border-color)] space-y-2 font-mono text-xs">
-                    <div className="flex justify-between text-slate-400"><span>Invested Amount:</span><span className="font-bold text-[var(--text-primary)]">₹{Math.round(lumpAmount).toLocaleString('en-IN')}</span></div>
-                    <div className="flex justify-between text-[#00D09C]"><span>Est. Wealth Returns:</span><span className="font-bold">₹{Math.round(lumpEstReturns).toLocaleString('en-IN')}</span></div>
-                    <div className="pt-2 border-t border-[var(--border-color)] flex justify-between text-sm font-extrabold text-[var(--text-primary)]"><span>Total Maturity Value:</span><span className="text-[#00D09C]">₹{Math.round(lumpMaturity).toLocaleString('en-IN')}</span></div>
+                    <div className="flex justify-between text-[var(--text-secondary)]"><span>Invested Amount:</span><span className="font-bold text-[var(--text-primary)]">₹{Math.round(lumpAmount).toLocaleString('en-IN')}</span></div>
+                    <div className="flex justify-between text-[var(--brand)]"><span>Est. Wealth Returns:</span><span className="font-bold">₹{Math.round(lumpEstReturns).toLocaleString('en-IN')}</span></div>
+                    <div className="pt-2 border-t border-[var(--border-color)] flex justify-between text-sm font-extrabold text-[var(--text-primary)]"><span>Total Maturity Value:</span><span className="text-[var(--brand)]">₹{Math.round(lumpMaturity).toLocaleString('en-IN')}</span></div>
                   </div>
                 </div>
                 <div className="flex flex-col items-center justify-center bg-[var(--card-inner)] p-4 rounded-2xl border border-[var(--border-color)]">
@@ -384,31 +384,31 @@ export const FinancialCalculatorsHub: React.FC = () => {
           {selectedCalc === 'SWP' && (
             <div className="space-y-6">
               <div className="border-b border-[var(--border-color)] pb-3">
-                <span className="text-[10px] font-mono uppercase text-[#00D09C] font-bold">Systematic Withdrawal Plan</span>
+                <span className="text-[10px] font-mono uppercase text-[var(--brand)] font-bold">Systematic Withdrawal Plan</span>
                 <h2 className="text-xl font-black text-[var(--text-primary)] mt-0.5">SWP Calculator</h2>
               </div>
               <div className="space-y-5 font-mono text-xs">
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                   <div className="space-y-2">
-                    <div className="flex justify-between"><span className="text-slate-400">Total Mutual Fund Corpus</span><span className="text-[#00D09C] font-bold">₹{swpInvestment.toLocaleString('en-IN')}</span></div>
-                    <input type="range" min={100000} max={10000000} step={100000} value={swpInvestment} onChange={(e) => setSwpInvestment(Number(e.target.value))} className="w-full accent-[#00D09C]" />
+                    <div className="flex justify-between"><span className="text-[var(--text-secondary)]">Total Mutual Fund Corpus</span><span className="text-[var(--brand)] font-bold">₹{swpInvestment.toLocaleString('en-IN')}</span></div>
+                    <input type="range" min={100000} max={10000000} step={100000} value={swpInvestment} onChange={(e) => setSwpInvestment(Number(e.target.value))} className="w-full accent-[var(--brand)]" />
                   </div>
                   <div className="space-y-2">
-                    <div className="flex justify-between"><span className="text-slate-400">Monthly Payout Withdrawal</span><span className="text-[#00D09C] font-bold">₹{swpWithdrawal.toLocaleString('en-IN')}</span></div>
-                    <input type="range" min={1000} max={100000} step={1000} value={swpWithdrawal} onChange={(e) => setSwpWithdrawal(Number(e.target.value))} className="w-full accent-[#00D09C]" />
+                    <div className="flex justify-between"><span className="text-[var(--text-secondary)]">Monthly Payout Withdrawal</span><span className="text-[var(--brand)] font-bold">₹{swpWithdrawal.toLocaleString('en-IN')}</span></div>
+                    <input type="range" min={1000} max={100000} step={1000} value={swpWithdrawal} onChange={(e) => setSwpWithdrawal(Number(e.target.value))} className="w-full accent-[var(--brand)]" />
                   </div>
                   <div className="space-y-2">
-                    <div className="flex justify-between"><span className="text-slate-400">Expected Rate of Return (%)</span><span className="text-[#00D09C] font-bold">{swpRate}%</span></div>
-                    <input type="range" min={5} max={18} step={0.5} value={swpRate} onChange={(e) => setSwpRate(Number(e.target.value))} className="w-full accent-[#00D09C]" />
+                    <div className="flex justify-between"><span className="text-[var(--text-secondary)]">Expected Rate of Return (%)</span><span className="text-[var(--brand)] font-bold">{swpRate}%</span></div>
+                    <input type="range" min={5} max={18} step={0.5} value={swpRate} onChange={(e) => setSwpRate(Number(e.target.value))} className="w-full accent-[var(--brand)]" />
                   </div>
                   <div className="space-y-2">
-                    <div className="flex justify-between"><span className="text-slate-400">Withdrawal Duration (Years)</span><span className="text-[#00D09C] font-bold">{swpYears} Yrs</span></div>
-                    <input type="range" min={1} max={30} step={1} value={swpYears} onChange={(e) => setSwpYears(Number(e.target.value))} className="w-full accent-[#00D09C]" />
+                    <div className="flex justify-between"><span className="text-[var(--text-secondary)]">Withdrawal Duration (Years)</span><span className="text-[var(--brand)] font-bold">{swpYears} Yrs</span></div>
+                    <input type="range" min={1} max={30} step={1} value={swpYears} onChange={(e) => setSwpYears(Number(e.target.value))} className="w-full accent-[var(--brand)]" />
                   </div>
                 </div>
                 <div className="p-4 rounded-2xl bg-[var(--card-inner)] border border-[var(--border-color)] space-y-2">
-                  <div className="flex justify-between text-slate-400"><span>Total Withdrawn Payouts:</span><span className="font-bold text-[#00D09C]">₹{swpTotalWithdrawal.toLocaleString('en-IN')}</span></div>
-                  <div className="flex justify-between text-slate-400"><span>Est. Remaining Balance:</span><span className="font-bold text-amber-400">₹{Math.round(swpFinalBal).toLocaleString('en-IN')}</span></div>
+                  <div className="flex justify-between text-[var(--text-secondary)]"><span>Total Withdrawn Payouts:</span><span className="font-bold text-[var(--brand)]">₹{swpTotalWithdrawal.toLocaleString('en-IN')}</span></div>
+                  <div className="flex justify-between text-[var(--text-secondary)]"><span>Est. Remaining Balance:</span><span className="font-bold text-amber-400">₹{Math.round(swpFinalBal).toLocaleString('en-IN')}</span></div>
                 </div>
               </div>
             </div>
@@ -418,25 +418,25 @@ export const FinancialCalculatorsHub: React.FC = () => {
           {selectedCalc === 'MUTUAL_FUND' && (
             <div className="space-y-6">
               <div className="border-b border-[var(--border-color)] pb-3">
-                <span className="text-[10px] font-mono uppercase text-[#00D09C] font-bold">CAGR Compound Wealth</span>
+                <span className="text-[10px] font-mono uppercase text-[var(--brand)] font-bold">CAGR Compound Wealth</span>
                 <h2 className="text-xl font-black text-[var(--text-primary)] mt-0.5">Mutual Fund Returns Calculator</h2>
               </div>
               <div className="space-y-5 font-mono text-xs">
                 <div className="space-y-2">
-                  <div className="flex justify-between"><span className="text-slate-400">Investment Amount</span><span className="text-[#00D09C] font-bold">₹{mfTotal.toLocaleString('en-IN')}</span></div>
-                  <input type="range" min={5000} max={2000000} step={5000} value={mfTotal} onChange={(e) => setMfTotal(Number(e.target.value))} className="w-full accent-[#00D09C]" />
+                  <div className="flex justify-between"><span className="text-[var(--text-secondary)]">Investment Amount</span><span className="text-[var(--brand)] font-bold">₹{mfTotal.toLocaleString('en-IN')}</span></div>
+                  <input type="range" min={5000} max={2000000} step={5000} value={mfTotal} onChange={(e) => setMfTotal(Number(e.target.value))} className="w-full accent-[var(--brand)]" />
                 </div>
                 <div className="space-y-2">
-                  <div className="flex justify-between"><span className="text-slate-400">Expected CAGR Return (%)</span><span className="text-[#00D09C] font-bold">{mfCagr}%</span></div>
-                  <input type="range" min={6} max={30} step={0.5} value={mfCagr} onChange={(e) => setMfCagr(Number(e.target.value))} className="w-full accent-[#00D09C]" />
+                  <div className="flex justify-between"><span className="text-[var(--text-secondary)]">Expected CAGR Return (%)</span><span className="text-[var(--brand)] font-bold">{mfCagr}%</span></div>
+                  <input type="range" min={6} max={30} step={0.5} value={mfCagr} onChange={(e) => setMfCagr(Number(e.target.value))} className="w-full accent-[var(--brand)]" />
                 </div>
                 <div className="space-y-2">
-                  <div className="flex justify-between"><span className="text-slate-400">Duration (Years)</span><span className="text-[#00D09C] font-bold">{mfYears} Yrs</span></div>
-                  <input type="range" min={1} max={30} step={1} value={mfYears} onChange={(e) => setMfYears(Number(e.target.value))} className="w-full accent-[#00D09C]" />
+                  <div className="flex justify-between"><span className="text-[var(--text-secondary)]">Duration (Years)</span><span className="text-[var(--brand)] font-bold">{mfYears} Yrs</span></div>
+                  <input type="range" min={1} max={30} step={1} value={mfYears} onChange={(e) => setMfYears(Number(e.target.value))} className="w-full accent-[var(--brand)]" />
                 </div>
                 <div className="p-4 rounded-2xl bg-[var(--card-inner)] border border-[var(--border-color)] space-y-2">
-                  <div className="flex justify-between text-slate-400"><span>Est. Wealth Gain:</span><span className="font-bold text-[#00D09C]">₹{Math.round(mfGain).toLocaleString('en-IN')}</span></div>
-                  <div className="flex justify-between text-sm font-bold"><span>Total Maturity Wealth:</span><span className="text-[#00D09C]">₹{Math.round(mfMaturity).toLocaleString('en-IN')}</span></div>
+                  <div className="flex justify-between text-[var(--text-secondary)]"><span>Est. Wealth Gain:</span><span className="font-bold text-[var(--brand)]">₹{Math.round(mfGain).toLocaleString('en-IN')}</span></div>
+                  <div className="flex justify-between text-sm font-bold"><span>Total Maturity Wealth:</span><span className="text-[var(--brand)]">₹{Math.round(mfMaturity).toLocaleString('en-IN')}</span></div>
                 </div>
               </div>
             </div>
@@ -446,22 +446,22 @@ export const FinancialCalculatorsHub: React.FC = () => {
           {selectedCalc === 'SSY' && (
             <div className="space-y-6">
               <div className="border-b border-[var(--border-color)] pb-3">
-                <span className="text-[10px] font-mono uppercase text-[#00D09C] font-bold">Sukanya Samriddhi Yojana (8.2% Tax Free)</span>
+                <span className="text-[10px] font-mono uppercase text-[var(--brand)] font-bold">Sukanya Samriddhi Yojana (8.2% Tax Free)</span>
                 <h2 className="text-xl font-black text-[var(--text-primary)] mt-0.5">SSY Calculator</h2>
               </div>
               <div className="space-y-5 font-mono text-xs">
                 <div className="space-y-2">
-                  <div className="flex justify-between"><span className="text-slate-400">Yearly Deposit (Max ₹1.5L)</span><span className="text-[#00D09C] font-bold">₹{ssyYearly.toLocaleString('en-IN')}</span></div>
-                  <input type="range" min={1000} max={150000} step={1000} value={ssyYearly} onChange={(e) => setSsyYearly(Number(e.target.value))} className="w-full accent-[#00D09C]" />
+                  <div className="flex justify-between"><span className="text-[var(--text-secondary)]">Yearly Deposit (Max ₹1.5L)</span><span className="text-[var(--brand)] font-bold">₹{ssyYearly.toLocaleString('en-IN')}</span></div>
+                  <input type="range" min={1000} max={150000} step={1000} value={ssyYearly} onChange={(e) => setSsyYearly(Number(e.target.value))} className="w-full accent-[var(--brand)]" />
                 </div>
                 <div className="space-y-2">
-                  <div className="flex justify-between"><span className="text-slate-400">Girl Child Age (Years)</span><span className="text-[#00D09C] font-bold">{ssyAge} Yrs</span></div>
-                  <input type="range" min={1} max={10} step={1} value={ssyAge} onChange={(e) => setSsyAge(Number(e.target.value))} className="w-full accent-[#00D09C]" />
+                  <div className="flex justify-between"><span className="text-[var(--text-secondary)]">Girl Child Age (Years)</span><span className="text-[var(--brand)] font-bold">{ssyAge} Yrs</span></div>
+                  <input type="range" min={1} max={10} step={1} value={ssyAge} onChange={(e) => setSsyAge(Number(e.target.value))} className="w-full accent-[var(--brand)]" />
                 </div>
                 <div className="p-4 rounded-2xl bg-[var(--card-inner)] border border-[var(--border-color)] space-y-2">
-                  <div className="flex justify-between text-slate-400"><span>Total Invested (15 Yrs):</span><span className="font-bold text-[var(--text-primary)]">₹{ssyTotalInvested.toLocaleString('en-IN')}</span></div>
-                  <div className="flex justify-between text-slate-400"><span>Tax-Free Interest Earned:</span><span className="font-bold text-[#00D09C]">₹{Math.round(ssyInterest).toLocaleString('en-IN')}</span></div>
-                  <div className="pt-2 border-t border-[var(--border-color)] flex justify-between text-sm font-bold text-[#00D09C]"><span>21-Year Maturity Corpus:</span><span>₹{Math.round(ssyMaturity).toLocaleString('en-IN')}</span></div>
+                  <div className="flex justify-between text-[var(--text-secondary)]"><span>Total Invested (15 Yrs):</span><span className="font-bold text-[var(--text-primary)]">₹{ssyTotalInvested.toLocaleString('en-IN')}</span></div>
+                  <div className="flex justify-between text-[var(--text-secondary)]"><span>Tax-Free Interest Earned:</span><span className="font-bold text-[var(--brand)]">₹{Math.round(ssyInterest).toLocaleString('en-IN')}</span></div>
+                  <div className="pt-2 border-t border-[var(--border-color)] flex justify-between text-sm font-bold text-[var(--brand)]"><span>21-Year Maturity Corpus:</span><span>₹{Math.round(ssyMaturity).toLocaleString('en-IN')}</span></div>
                 </div>
               </div>
             </div>
@@ -471,27 +471,27 @@ export const FinancialCalculatorsHub: React.FC = () => {
           {selectedCalc === 'INCOME_TAX' && (
             <div className="space-y-6">
               <div className="border-b border-[var(--border-color)] pb-3">
-                <span className="text-[10px] font-mono uppercase text-[#00D09C] font-bold">Old vs New Tax Regime</span>
+                <span className="text-[10px] font-mono uppercase text-[var(--brand)] font-bold">Old vs New Tax Regime</span>
                 <h2 className="text-xl font-black text-[var(--text-primary)] mt-0.5">Income Tax Calculator</h2>
               </div>
               <div className="space-y-4 font-mono text-xs">
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                   <div>
-                    <label className="text-slate-400 font-bold uppercase mb-1 block">Annual Gross Salary Income (₹)</label>
+                    <label className="text-[var(--text-secondary)] font-bold uppercase mb-1 block">Annual Gross Salary Income (₹)</label>
                     <input type="number" value={taxSalary} onChange={(e) => setTaxSalary(Number(e.target.value))} className="w-full bg-[var(--card-inner)] border border-[var(--border-color)] rounded-2xl px-4 py-3 text-base font-bold text-[var(--text-primary)]" />
                   </div>
                   <div>
-                    <label className="text-slate-400 font-bold uppercase mb-1 block">Sec 80C Deductions (₹)</label>
+                    <label className="text-[var(--text-secondary)] font-bold uppercase mb-1 block">Sec 80C Deductions (₹)</label>
                     <input type="number" value={taxDeductions} onChange={(e) => setTaxDeductions(Number(e.target.value))} className="w-full bg-[var(--card-inner)] border border-[var(--border-color)] rounded-2xl px-4 py-3 text-base font-bold text-[var(--text-primary)]" />
                   </div>
                 </div>
                 <div className="grid grid-cols-2 gap-4">
                   <div className="p-4 rounded-2xl bg-[var(--card-inner)] border border-[var(--border-color)] space-y-1">
-                    <div className="text-[10px] text-slate-400 uppercase font-bold">New Tax Regime</div>
-                    <div className="text-lg font-black text-[#00D09C]">₹{Math.round(newRegimeTax).toLocaleString('en-IN')}</div>
+                    <div className="text-[10px] text-[var(--text-secondary)] uppercase font-bold">New Tax Regime</div>
+                    <div className="text-lg font-black text-[var(--brand)]">₹{Math.round(newRegimeTax).toLocaleString('en-IN')}</div>
                   </div>
                   <div className="p-4 rounded-2xl bg-[var(--card-inner)] border border-[var(--border-color)] space-y-1">
-                    <div className="text-[10px] text-slate-400 uppercase font-bold">Old Tax Regime</div>
+                    <div className="text-[10px] text-[var(--text-secondary)] uppercase font-bold">Old Tax Regime</div>
                     <div className="text-lg font-black text-amber-400">₹{Math.round(oldRegimeTax).toLocaleString('en-IN')}</div>
                   </div>
                 </div>
@@ -503,21 +503,21 @@ export const FinancialCalculatorsHub: React.FC = () => {
           {selectedCalc === 'PPF' && (
             <div className="space-y-6">
               <div className="border-b border-[var(--border-color)] pb-3">
-                <span className="text-[10px] font-mono uppercase text-[#00D09C] font-bold">Public Provident Fund (7.1% EEE)</span>
+                <span className="text-[10px] font-mono uppercase text-[var(--brand)] font-bold">Public Provident Fund (7.1% EEE)</span>
                 <h2 className="text-xl font-black text-[var(--text-primary)] mt-0.5">PPF Calculator</h2>
               </div>
               <div className="space-y-5 font-mono text-xs">
                 <div className="space-y-2">
-                  <div className="flex justify-between"><span className="text-slate-400">Yearly Deposit</span><span className="text-[#00D09C] font-bold">₹{ppfYearly.toLocaleString('en-IN')}</span></div>
-                  <input type="range" min={500} max={150000} step={500} value={ppfYearly} onChange={(e) => setPpfYearly(Number(e.target.value))} className="w-full accent-[#00D09C]" />
+                  <div className="flex justify-between"><span className="text-[var(--text-secondary)]">Yearly Deposit</span><span className="text-[var(--brand)] font-bold">₹{ppfYearly.toLocaleString('en-IN')}</span></div>
+                  <input type="range" min={500} max={150000} step={500} value={ppfYearly} onChange={(e) => setPpfYearly(Number(e.target.value))} className="w-full accent-[var(--brand)]" />
                 </div>
                 <div className="space-y-2">
-                  <div className="flex justify-between"><span className="text-slate-400">Tenure (Years)</span><span className="text-[#00D09C] font-bold">{ppfYears} Yrs</span></div>
-                  <input type="range" min={15} max={30} step={5} value={ppfYears} onChange={(e) => setPpfYears(Number(e.target.value))} className="w-full accent-[#00D09C]" />
+                  <div className="flex justify-between"><span className="text-[var(--text-secondary)]">Tenure (Years)</span><span className="text-[var(--brand)] font-bold">{ppfYears} Yrs</span></div>
+                  <input type="range" min={15} max={30} step={5} value={ppfYears} onChange={(e) => setPpfYears(Number(e.target.value))} className="w-full accent-[var(--brand)]" />
                 </div>
                 <div className="p-4 rounded-2xl bg-[var(--card-inner)] border border-[var(--border-color)] space-y-2">
-                  <div className="flex justify-between text-slate-400"><span>Tax-Free Interest:</span><span className="font-bold text-[#00D09C]">₹{Math.round(ppfInterest).toLocaleString('en-IN')}</span></div>
-                  <div className="flex justify-between text-sm font-bold"><span>Total PPF Maturity Corpus:</span><span className="text-[#00D09C]">₹{Math.round(ppfMaturity).toLocaleString('en-IN')}</span></div>
+                  <div className="flex justify-between text-[var(--text-secondary)]"><span>Tax-Free Interest:</span><span className="font-bold text-[var(--brand)]">₹{Math.round(ppfInterest).toLocaleString('en-IN')}</span></div>
+                  <div className="flex justify-between text-sm font-bold"><span>Total PPF Maturity Corpus:</span><span className="text-[var(--brand)]">₹{Math.round(ppfMaturity).toLocaleString('en-IN')}</span></div>
                 </div>
               </div>
             </div>
@@ -527,27 +527,27 @@ export const FinancialCalculatorsHub: React.FC = () => {
           {selectedCalc === 'EPF' && (
             <div className="space-y-6">
               <div className="border-b border-[var(--border-color)] pb-3">
-                <span className="text-[10px] font-mono uppercase text-[#00D09C] font-bold">Employees Provident Fund (8.25%)</span>
+                <span className="text-[10px] font-mono uppercase text-[var(--brand)] font-bold">Employees Provident Fund (8.25%)</span>
                 <h2 className="text-xl font-black text-[var(--text-primary)] mt-0.5">EPF Calculator</h2>
               </div>
               <div className="space-y-4 font-mono text-xs">
                 <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
                   <div>
-                    <label className="text-slate-400 font-bold uppercase mb-1 block">Monthly Basic Salary (₹)</label>
+                    <label className="text-[var(--text-secondary)] font-bold uppercase mb-1 block">Monthly Basic Salary (₹)</label>
                     <input type="number" value={epfBasic} onChange={(e) => setEpfBasic(Number(e.target.value))} className="w-full bg-[var(--card-inner)] border border-[var(--border-color)] rounded-2xl px-4 py-3 text-base font-bold text-[var(--text-primary)]" />
                   </div>
                   <div>
-                    <label className="text-slate-400 font-bold uppercase mb-1 block">Current EPF Balance (₹)</label>
+                    <label className="text-[var(--text-secondary)] font-bold uppercase mb-1 block">Current EPF Balance (₹)</label>
                     <input type="number" value={epfCurrentBal} onChange={(e) => setEpfCurrentBal(Number(e.target.value))} className="w-full bg-[var(--card-inner)] border border-[var(--border-color)] rounded-2xl px-4 py-3 text-base font-bold text-[var(--text-primary)]" />
                   </div>
                   <div>
-                    <label className="text-slate-400 font-bold uppercase mb-1 block">Current Age (Years)</label>
+                    <label className="text-[var(--text-secondary)] font-bold uppercase mb-1 block">Current Age (Years)</label>
                     <input type="number" value={epfAge} onChange={(e) => setEpfAge(Number(e.target.value))} className="w-full bg-[var(--card-inner)] border border-[var(--border-color)] rounded-2xl px-4 py-3 text-base font-bold text-[var(--text-primary)]" />
                   </div>
                 </div>
                 <div className="p-4 rounded-2xl bg-[var(--card-inner)] border border-[var(--border-color)] space-y-2">
-                  <div className="flex justify-between text-slate-400"><span>Total Estimated Contributions:</span><span className="font-bold text-[var(--text-primary)]">₹{Math.round(epfTotalInvested).toLocaleString('en-IN')}</span></div>
-                  <div className="flex justify-between text-sm font-bold"><span>Retirement EPF Corpus (Age 60):</span><span className="text-[#00D09C]">₹{Math.round(epfCorpus).toLocaleString('en-IN')}</span></div>
+                  <div className="flex justify-between text-[var(--text-secondary)]"><span>Total Estimated Contributions:</span><span className="font-bold text-[var(--text-primary)]">₹{Math.round(epfTotalInvested).toLocaleString('en-IN')}</span></div>
+                  <div className="flex justify-between text-sm font-bold"><span>Retirement EPF Corpus (Age 60):</span><span className="text-[var(--brand)]">₹{Math.round(epfCorpus).toLocaleString('en-IN')}</span></div>
                 </div>
               </div>
             </div>
@@ -557,25 +557,25 @@ export const FinancialCalculatorsHub: React.FC = () => {
           {selectedCalc === 'RD' && (
             <div className="space-y-6">
               <div className="border-b border-[var(--border-color)] pb-3">
-                <span className="text-[10px] font-mono uppercase text-[#00D09C] font-bold">Recurring Deposit</span>
+                <span className="text-[10px] font-mono uppercase text-[var(--brand)] font-bold">Recurring Deposit</span>
                 <h2 className="text-xl font-black text-[var(--text-primary)] mt-0.5">RD Calculator</h2>
               </div>
               <div className="space-y-5 font-mono text-xs">
                 <div className="space-y-2">
-                  <div className="flex justify-between"><span className="text-slate-400">Monthly Deposit</span><span className="text-[#00D09C] font-bold">₹{rdMonthly.toLocaleString('en-IN')}</span></div>
-                  <input type="range" min={500} max={100000} step={500} value={rdMonthly} onChange={(e) => setRdMonthly(Number(e.target.value))} className="w-full accent-[#00D09C]" />
+                  <div className="flex justify-between"><span className="text-[var(--text-secondary)]">Monthly Deposit</span><span className="text-[var(--brand)] font-bold">₹{rdMonthly.toLocaleString('en-IN')}</span></div>
+                  <input type="range" min={500} max={100000} step={500} value={rdMonthly} onChange={(e) => setRdMonthly(Number(e.target.value))} className="w-full accent-[var(--brand)]" />
                 </div>
                 <div className="space-y-2">
-                  <div className="flex justify-between"><span className="text-slate-400">Interest Rate (%)</span><span className="text-[#00D09C] font-bold">{rdRate}%</span></div>
-                  <input type="range" min={4} max={10} step={0.1} value={rdRate} onChange={(e) => setRdRate(Number(e.target.value))} className="w-full accent-[#00D09C]" />
+                  <div className="flex justify-between"><span className="text-[var(--text-secondary)]">Interest Rate (%)</span><span className="text-[var(--brand)] font-bold">{rdRate}%</span></div>
+                  <input type="range" min={4} max={10} step={0.1} value={rdRate} onChange={(e) => setRdRate(Number(e.target.value))} className="w-full accent-[var(--brand)]" />
                 </div>
                 <div className="space-y-2">
-                  <div className="flex justify-between"><span className="text-slate-400">Tenure (Months)</span><span className="text-[#00D09C] font-bold">{rdMonths} Months</span></div>
-                  <input type="range" min={6} max={120} step={6} value={rdMonths} onChange={(e) => setRdMonths(Number(e.target.value))} className="w-full accent-[#00D09C]" />
+                  <div className="flex justify-between"><span className="text-[var(--text-secondary)]">Tenure (Months)</span><span className="text-[var(--brand)] font-bold">{rdMonths} Months</span></div>
+                  <input type="range" min={6} max={120} step={6} value={rdMonths} onChange={(e) => setRdMonths(Number(e.target.value))} className="w-full accent-[var(--brand)]" />
                 </div>
                 <div className="p-4 rounded-2xl bg-[var(--card-inner)] border border-[var(--border-color)] space-y-2">
-                  <div className="flex justify-between text-slate-400"><span>Interest Earned:</span><span className="font-bold text-[#00D09C]">₹{Math.round(rdInterest).toLocaleString('en-IN')}</span></div>
-                  <div className="flex justify-between text-sm font-bold"><span>RD Maturity Value:</span><span className="text-[#00D09C]">₹{Math.round(rdMaturity).toLocaleString('en-IN')}</span></div>
+                  <div className="flex justify-between text-[var(--text-secondary)]"><span>Interest Earned:</span><span className="font-bold text-[var(--brand)]">₹{Math.round(rdInterest).toLocaleString('en-IN')}</span></div>
+                  <div className="flex justify-between text-sm font-bold"><span>RD Maturity Value:</span><span className="text-[var(--brand)]">₹{Math.round(rdMaturity).toLocaleString('en-IN')}</span></div>
                 </div>
               </div>
             </div>
@@ -585,26 +585,26 @@ export const FinancialCalculatorsHub: React.FC = () => {
           {selectedCalc === 'EMI' && (
             <div className="space-y-6">
               <div className="border-b border-[var(--border-color)] pb-3">
-                <span className="text-[10px] font-mono uppercase text-[#00D09C] font-bold">Loan EMI Calculator</span>
+                <span className="text-[10px] font-mono uppercase text-[var(--brand)] font-bold">Loan EMI Calculator</span>
                 <h2 className="text-xl font-black text-[var(--text-primary)] mt-0.5">EMI Calculator</h2>
               </div>
               <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
                 <div className="space-y-5">
                   <div className="space-y-2">
-                    <div className="flex justify-between text-xs font-mono"><span className="text-[var(--text-secondary)]">Loan Principal Amount</span><span className="font-extrabold text-[#00D09C] text-sm">₹{emiPrincipal.toLocaleString('en-IN')}</span></div>
-                    <input type="range" min={100000} max={10000000} step={100000} value={emiPrincipal} onChange={(e) => setEmiPrincipal(Number(e.target.value))} className="w-full accent-[#00D09C]" />
+                    <div className="flex justify-between text-xs font-mono"><span className="text-[var(--text-secondary)]">Loan Principal Amount</span><span className="font-extrabold text-[var(--brand)] text-sm">₹{emiPrincipal.toLocaleString('en-IN')}</span></div>
+                    <input type="range" min={100000} max={10000000} step={100000} value={emiPrincipal} onChange={(e) => setEmiPrincipal(Number(e.target.value))} className="w-full accent-[var(--brand)]" />
                   </div>
                   <div className="space-y-2">
-                    <div className="flex justify-between text-xs font-mono"><span className="text-[var(--text-secondary)]">Interest Rate (%)</span><span className="font-extrabold text-[#00D09C] text-sm">{emiRate}%</span></div>
-                    <input type="range" min={5} max={18} step={0.1} value={emiRate} onChange={(e) => setEmiRate(Number(e.target.value))} className="w-full accent-[#00D09C]" />
+                    <div className="flex justify-between text-xs font-mono"><span className="text-[var(--text-secondary)]">Interest Rate (%)</span><span className="font-extrabold text-[var(--brand)] text-sm">{emiRate}%</span></div>
+                    <input type="range" min={5} max={18} step={0.1} value={emiRate} onChange={(e) => setEmiRate(Number(e.target.value))} className="w-full accent-[var(--brand)]" />
                   </div>
                   <div className="space-y-2">
-                    <div className="flex justify-between text-xs font-mono"><span className="text-[var(--text-secondary)]">Tenure (Years)</span><span className="font-extrabold text-[#00D09C] text-sm">{emiTenureYrs} Yrs</span></div>
-                    <input type="range" min={1} max={30} step={1} value={emiTenureYrs} onChange={(e) => setEmiTenureYrs(Number(e.target.value))} className="w-full accent-[#00D09C]" />
+                    <div className="flex justify-between text-xs font-mono"><span className="text-[var(--text-secondary)]">Tenure (Years)</span><span className="font-extrabold text-[var(--brand)] text-sm">{emiTenureYrs} Yrs</span></div>
+                    <input type="range" min={1} max={30} step={1} value={emiTenureYrs} onChange={(e) => setEmiTenureYrs(Number(e.target.value))} className="w-full accent-[var(--brand)]" />
                   </div>
                   <div className="bg-[var(--card-inner)] p-4 rounded-2xl border border-[var(--border-color)] space-y-2 font-mono text-xs">
-                    <div className="flex justify-between text-[#00D09C] font-bold text-sm"><span>Monthly EMI Payout:</span><span>₹{Math.round(emiMonthlyPayment).toLocaleString('en-IN')}</span></div>
-                    <div className="flex justify-between text-slate-400"><span>Total Interest Payable:</span><span className="font-bold text-red-400">₹{Math.round(emiTotalInterest).toLocaleString('en-IN')}</span></div>
+                    <div className="flex justify-between text-[var(--brand)] font-bold text-sm"><span>Monthly EMI Payout:</span><span>₹{Math.round(emiMonthlyPayment).toLocaleString('en-IN')}</span></div>
+                    <div className="flex justify-between text-[var(--text-secondary)]"><span>Total Interest Payable:</span><span className="font-bold text-red-400">₹{Math.round(emiTotalInterest).toLocaleString('en-IN')}</span></div>
                   </div>
                 </div>
                 <div className="flex flex-col items-center justify-center bg-[var(--card-inner)] p-4 rounded-2xl border border-[var(--border-color)]">
@@ -625,31 +625,31 @@ export const FinancialCalculatorsHub: React.FC = () => {
           {selectedCalc === 'GST' && (
             <div className="space-y-6">
               <div className="border-b border-[var(--border-color)] pb-3">
-                <span className="text-[10px] font-mono uppercase text-[#00D09C] font-bold">Goods & Services Tax</span>
+                <span className="text-[10px] font-mono uppercase text-[var(--brand)] font-bold">Goods & Services Tax</span>
                 <h2 className="text-xl font-black text-[var(--text-primary)] mt-0.5">GST Calculator</h2>
               </div>
               <div className="space-y-4 font-mono text-xs">
                 <div className="flex space-x-3 bg-[var(--card-inner)] p-1.5 rounded-2xl border border-[var(--border-color)] w-fit">
-                  <button onClick={() => setGstType('EXCLUSIVE')} className={`px-4 py-2 rounded-xl text-xs font-bold ${gstType === 'EXCLUSIVE' ? 'bg-[#00D09C] text-[#0A0E1A]' : 'text-slate-400'}`}>GST Exclusive</button>
-                  <button onClick={() => setGstType('INCLUSIVE')} className={`px-4 py-2 rounded-xl text-xs font-bold ${gstType === 'INCLUSIVE' ? 'bg-[#00D09C] text-[#0A0E1A]' : 'text-slate-400'}`}>GST Inclusive</button>
+                  <button onClick={() => setGstType('EXCLUSIVE')} className={`px-4 py-2 rounded-xl text-xs font-bold ${gstType === 'EXCLUSIVE' ? 'bg-[var(--brand)] text-[#0A0E1A]' : 'text-[var(--text-secondary)]'}`}>GST Exclusive</button>
+                  <button onClick={() => setGstType('INCLUSIVE')} className={`px-4 py-2 rounded-xl text-xs font-bold ${gstType === 'INCLUSIVE' ? 'bg-[var(--brand)] text-[#0A0E1A]' : 'text-[var(--text-secondary)]'}`}>GST Inclusive</button>
                 </div>
                 <div className="grid grid-cols-2 gap-4">
                   <div>
-                    <label className="text-slate-400 font-bold uppercase mb-1 block">Initial Amount (₹)</label>
+                    <label className="text-[var(--text-secondary)] font-bold uppercase mb-1 block">Initial Amount (₹)</label>
                     <input type="number" value={gstAmount} onChange={(e) => setGstAmount(Number(e.target.value))} className="w-full bg-[var(--card-inner)] border border-[var(--border-color)] rounded-2xl px-4 py-3 text-lg font-bold text-[var(--text-primary)]" />
                   </div>
                   <div>
-                    <label className="text-slate-400 font-bold uppercase mb-1 block">GST Rate (%)</label>
+                    <label className="text-[var(--text-secondary)] font-bold uppercase mb-1 block">GST Rate (%)</label>
                     <div className="flex space-x-2">
                       {[5, 12, 18, 28].map((rate) => (
-                        <button key={rate} onClick={() => setGstRate(rate)} className={`flex-1 py-3 rounded-xl font-bold ${gstRate === rate ? 'bg-[#00D09C] text-[#0A0E1A]' : 'bg-[var(--card-inner)] text-[var(--text-primary)]'}`}>{rate}%</button>
+                        <button key={rate} onClick={() => setGstRate(rate)} className={`flex-1 py-3 rounded-xl font-bold ${gstRate === rate ? 'bg-[var(--brand)] text-[#0A0E1A]' : 'bg-[var(--card-inner)] text-[var(--text-primary)]'}`}>{rate}%</button>
                       ))}
                     </div>
                   </div>
                 </div>
                 <div className="p-4 rounded-2xl bg-[var(--card-inner)] border border-[var(--border-color)] flex justify-between text-sm font-bold">
                   <span>Gross Total Amount:</span>
-                  <span className="text-[#00D09C]">₹{calcGstTotal.toLocaleString('en-IN', { maximumFractionDigits: 2 })}</span>
+                  <span className="text-[var(--brand)]">₹{calcGstTotal.toLocaleString('en-IN', { maximumFractionDigits: 2 })}</span>
                 </div>
               </div>
             </div>
@@ -659,25 +659,25 @@ export const FinancialCalculatorsHub: React.FC = () => {
           {selectedCalc === 'XIRR' && (
             <div className="space-y-6">
               <div className="border-b border-[var(--border-color)] pb-3">
-                <span className="text-[10px] font-mono uppercase text-[#00D09C] font-bold">Internal Rate of Return</span>
+                <span className="text-[10px] font-mono uppercase text-[var(--brand)] font-bold">Internal Rate of Return</span>
                 <h2 className="text-xl font-black text-[var(--text-primary)] mt-0.5">XIRR Calculator</h2>
               </div>
               <div className="space-y-4 font-mono text-xs">
                 <div className="space-y-2">
-                  <div className="flex justify-between text-slate-400"><span>Cashflow 1 (Initial Outflow)</span><span>₹{xirrFlow1}</span></div>
+                  <div className="flex justify-between text-[var(--text-secondary)]"><span>Cashflow 1 (Initial Outflow)</span><span>₹{xirrFlow1}</span></div>
                   <input type="number" value={xirrFlow1} onChange={(e) => setXirrFlow1(Number(e.target.value))} className="w-full bg-[var(--card-inner)] border border-[var(--border-color)] rounded-2xl px-4 py-2 font-bold text-red-400" />
                 </div>
                 <div className="space-y-2">
-                  <div className="flex justify-between text-slate-400"><span>Cashflow 2 (1st Redemption)</span><span>₹{xirrFlow2}</span></div>
-                  <input type="number" value={xirrFlow2} onChange={(e) => setXirrFlow2(Number(e.target.value))} className="w-full bg-[var(--card-inner)] border border-[var(--border-color)] rounded-2xl px-4 py-2 font-bold text-[#00D09C]" />
+                  <div className="flex justify-between text-[var(--text-secondary)]"><span>Cashflow 2 (1st Redemption)</span><span>₹{xirrFlow2}</span></div>
+                  <input type="number" value={xirrFlow2} onChange={(e) => setXirrFlow2(Number(e.target.value))} className="w-full bg-[var(--card-inner)] border border-[var(--border-color)] rounded-2xl px-4 py-2 font-bold text-[var(--brand)]" />
                 </div>
                 <div className="space-y-2">
-                  <div className="flex justify-between text-slate-400"><span>Cashflow 3 (Final Maturity)</span><span>₹{xirrFlow3}</span></div>
-                  <input type="number" value={xirrFlow3} onChange={(e) => setXirrFlow3(Number(e.target.value))} className="w-full bg-[var(--card-inner)] border border-[var(--border-color)] rounded-2xl px-4 py-2 font-bold text-[#00D09C]" />
+                  <div className="flex justify-between text-[var(--text-secondary)]"><span>Cashflow 3 (Final Maturity)</span><span>₹{xirrFlow3}</span></div>
+                  <input type="number" value={xirrFlow3} onChange={(e) => setXirrFlow3(Number(e.target.value))} className="w-full bg-[var(--card-inner)] border border-[var(--border-color)] rounded-2xl px-4 py-2 font-bold text-[var(--brand)]" />
                 </div>
                 <div className="p-4 rounded-2xl bg-[var(--card-inner)] border border-[var(--border-color)] flex justify-between text-sm font-bold">
                   <span>Annualized Extended XIRR Return:</span>
-                  <span className="text-[#00D09C]">{estXirr}% p.a.</span>
+                  <span className="text-[var(--brand)]">{estXirr}% p.a.</span>
                 </div>
               </div>
             </div>

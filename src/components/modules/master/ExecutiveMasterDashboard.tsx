@@ -1,301 +1,278 @@
 import React from 'react';
-import {
-  LIVE_TICKERS,
-  MOST_BOUGHT_STOCKS,
-  IPOS_LIST,
-  COMMODITIES_EXCHANGE_LIST,
-  RECENT_NEWS
-} from '../../../data/mockData';
-import {
-  Globe,
-  Rocket,
-  Flame,
-  Network,
-  Newspaper,
-  TrendingUp,
-  TrendingDown,
-  ChevronRight,
-  Sparkles,
-  BarChart2
-} from 'lucide-react';
+import { BarChart2, ChevronRight, Flame, Globe, Network, Newspaper, Rocket, Sparkles } from 'lucide-react';
+import { api, type NewsArticle } from '../../../services/api';
+import { useApi } from '../../../hooks/useApi';
+import { formatNumber, formatPrice, timeAgo } from '../../../lib/format';
+import { Change, ErrorState, LiveBadge, Skeleton, SkeletonRows, Sparkline } from '../../ui';
 
-interface ExecutiveMasterDashboardProps {
+interface Props {
   onNavigateTab: (tabKey: string) => void;
   onSelectStock: (symbol: string) => void;
+  news: NewsArticle[];
 }
 
-export const ExecutiveMasterDashboard: React.FC<ExecutiveMasterDashboardProps> = ({
-  onNavigateTab,
-  onSelectStock
-}) => {
+const Panel: React.FC<{
+  icon: React.ReactNode;
+  title: string;
+  badge?: React.ReactNode;
+  action: string;
+  onAction: () => void;
+  children: React.ReactNode;
+}> = ({ icon, title, badge, action, onAction, children }) => (
+  <section className="groww-card p-5 flex flex-col gap-4">
+    <div className="flex items-center justify-between">
+      <div className="flex items-center gap-2">
+        {icon}
+        <h3 className="font-bold text-sm">{title}</h3>
+      </div>
+      {badge}
+    </div>
+    <div className="flex-1">{children}</div>
+    <button onClick={onAction} className="btn-ghost text-xs w-full flex items-center justify-center gap-1">
+      {action} <ChevronRight className="w-3.5 h-3.5" />
+    </button>
+  </section>
+);
+
+export const ExecutiveMasterDashboard: React.FC<Props> = ({ onNavigateTab, onSelectStock, news }) => {
+  const overview = useApi(() => api.overview(), [], 60000);
+  const commodities = useApi(() => api.commodities(), [], 120000);
+  const ipos = useApi(() => api.ipos(), []);
+  const scenarios = useApi(() => api.liveScenarios(), [], 300000);
+
+  const o = overview.data;
+  const nifty = o?.indices.find((i) => i.label === 'NIFTY 50');
+  const breadthPct = o ? (o.breadth.advances / Math.max(1, o.breadth.total)) * 100 : 50;
+  const openIpos = (ipos.data?.items ?? []).filter((i) => i.status === 'ACTIVE' || i.status === 'UPCOMING').slice(0, 4);
+  const topNews = news.filter((n) => n.impactSeverity !== 'LOW').slice(0, 4);
+
   return (
-    <div className="space-y-6">
-      {/* 1. Welcome Executive Banner */}
-      <div className="groww-card p-6 flex flex-col md:flex-row md:items-center justify-between gap-6 relative overflow-hidden bg-gradient-to-r from-[var(--card-bg)] via-[var(--card-inner)] to-[#00D09C]/10 border border-[#00D09C]/30 shadow-2xl">
-        <div className="space-y-1.5 z-10">
-          <div className="flex items-center space-x-2 text-[#00D09C] font-mono text-xs font-bold uppercase tracking-wider">
-            <Sparkles className="w-4 h-4" />
-            <span>VITTIYA Master Executive Dashboard</span>
+    <div className="space-y-6 fade-up">
+      <section className="groww-card p-6 relative overflow-hidden">
+        <div className="absolute -right-24 -top-24 w-72 h-72 rounded-full bg-[var(--brand)] opacity-[0.08] blur-3xl" />
+        <div className="relative flex flex-col lg:flex-row lg:items-center justify-between gap-6">
+          <div className="space-y-2 max-w-2xl">
+            <div className="flex items-center gap-2 text-brand text-xs font-bold uppercase tracking-wider">
+              <Sparkles className="w-4 h-4" /> Market intelligence terminal
+            </div>
+            <h1 className="text-2xl sm:text-3xl font-bold tracking-tight">
+              {nifty ? (
+                <>
+                  Nifty 50 at <span className="font-mono">{formatNumber(nifty.price)}</span>{' '}
+                  <Change value={nifty.change_pct} text={nifty.change_pct_str} className="text-xl" />
+                </>
+              ) : (
+                'Indian & global markets, news and macro risk in one place'
+              )}
+            </h1>
+            <p className="text-sm text-[var(--text-secondary)]">
+              {o
+                ? `${o.breadth.advances} of ${o.breadth.total} Nifty stocks advanced. Strongest sector: ${o.sectors[0]?.name} (${o.sectors[0]?.change_pct >= 0 ? '+' : ''}${o.sectors[0]?.change_pct}%), weakest: ${o.sectors[o.sectors.length - 1]?.name} (${o.sectors[o.sectors.length - 1]?.change_pct}%).`
+                : 'Loading live market breadth…'}
+            </p>
           </div>
-          <h1 className="text-2xl font-black text-[var(--text-primary)] font-sans">
-            Global Economic Intelligence Command Center
-          </h1>
-          <p className="text-xs text-[var(--text-secondary)] max-w-xl">
-            Unified macro overview across all 9 modules: Stocks Explore, Global Risk Heatmap, IPOs Hub, Causal OS, Commodities, and Governance Radar.
-          </p>
+          <div className="flex flex-wrap gap-2">
+            <button onClick={() => onNavigateTab('dashboard')} className="groww-btn-primary text-sm flex items-center gap-1.5">
+              <BarChart2 className="w-4 h-4" /> Explore stocks
+            </button>
+            <button onClick={() => onNavigateTab('chat')} className="btn-ghost text-sm">Ask the assistant</button>
+          </div>
         </div>
+        {o && (
+          <div className="relative mt-5">
+            <div className="flex justify-between text-[11px] text-[var(--text-secondary)] mb-1">
+              <span className="text-up font-semibold">{o.breadth.advances} advancing</span>
+              <span className="text-down font-semibold">{o.breadth.declines} declining</span>
+            </div>
+            <div className="h-2 rounded-full bg-[var(--down)]/70 overflow-hidden">
+              <div className="h-full bg-[var(--up)] transition-all" style={{ width: `${breadthPct}%` }} />
+            </div>
+          </div>
+        )}
+      </section>
 
-        {/* Quick Module Jump Pills */}
-        <div className="flex items-center space-x-2 overflow-x-auto scrollbar-none z-10">
-          <button
-            onClick={() => onNavigateTab('dashboard')}
-            className="groww-btn-primary text-xs py-2 px-4 font-bold flex items-center space-x-1.5"
-          >
-            <BarChart2 className="w-4 h-4" />
-            <span>Explore Stocks</span>
-          </button>
-          <button
-            onClick={() => onNavigateTab('heatmap')}
-            className="px-4 py-2 rounded-full bg-[var(--card-bg)] border border-[var(--border-color)] text-[var(--text-primary)] text-xs font-mono font-bold hover:border-[#00D09C] transition-all flex items-center space-x-1.5"
-          >
-            <Globe className="w-4 h-4 text-[#00D09C]" />
-            <span>22 Countries Map</span>
-          </button>
-        </div>
+      {overview.error && !o && <ErrorState message={`Market data unavailable: ${overview.error}`} onRetry={overview.reload} />}
+
+      <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-6 gap-3">
+        {(o?.indices ?? Array.from({ length: 6 })).map((idx, i) =>
+          idx ? (
+            <button
+              key={idx.label}
+              onClick={() => onSelectStock(idx.yf_symbol)}
+              className="groww-card groww-card-hover p-4 text-left space-y-1"
+            >
+              <div className="text-[10px] font-bold uppercase tracking-wider text-[var(--text-secondary)]">{idx.label}</div>
+              <div className="font-mono font-bold tabular-nums">{formatNumber(idx.price)}</div>
+              <div className="flex items-center justify-between">
+                <Change value={idx.change_pct} text={idx.change_pct_str} className="text-xs" />
+                <Sparkline data={idx.sparkline} positive={idx.is_positive} width={54} height={20} />
+              </div>
+            </button>
+          ) : (
+            <Skeleton key={i} className="h-24 w-full" />
+          )
+        )}
       </div>
 
-      {/* 2. Key Market Indices Bar */}
-      <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
-        {LIVE_TICKERS.slice(0, 4).map((ticker, idx) => (
-          <div
-            key={idx}
-            onClick={() => onNavigateTab('dashboard')}
-            className="groww-card p-4 space-y-1 cursor-pointer hover:border-[#00D09C]/40 transition-all font-mono"
-          >
-            <div className="text-[10px] text-[var(--text-secondary)] uppercase font-bold">{ticker.symbol}</div>
-            <div className="font-extrabold text-base text-[var(--text-primary)]">{ticker.price}</div>
-            <div className={`text-xs font-bold flex items-center ${ticker.isPositive ? 'text-[#00D09C]' : 'text-red-500'}`}>
-              {ticker.isPositive ? <TrendingUp className="w-3.5 h-3.5 mr-1" /> : <TrendingDown className="w-3.5 h-3.5 mr-1" />}
-              {ticker.change}
-            </div>
-          </div>
-        ))}
-      </div>
-
-      {/* 3. Master Grid: Overview Cards for All Modules */}
-      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-        {/* Module 1: Stocks Explore Preview */}
-        <div className="groww-card p-5 space-y-4 flex flex-col justify-between border border-[var(--border-color)] hover:border-[#00D09C]/40 transition-all rounded-3xl">
-          <div>
-            <div className="flex items-center justify-between border-b border-[var(--border-color)] pb-3 mb-3">
-              <div className="flex items-center space-x-2">
-                <BarChart2 className="w-4 h-4 text-[#00D09C]" />
-                <h3 className="font-bold text-sm text-[var(--text-primary)] uppercase tracking-wider">Top Stocks & Gainers</h3>
-              </div>
-              <span className="text-[10px] font-mono text-[#00D09C] font-bold">NSE / BSE</span>
-            </div>
-
-            <div className="space-y-2.5">
-              {MOST_BOUGHT_STOCKS.slice(0, 3).map((stk) => (
-                <div
-                  key={stk.symbol}
-                  onClick={() => onSelectStock(stk.symbol)}
-                  className="p-2.5 rounded-2xl bg-[var(--card-inner)] border border-[var(--border-color)] hover:border-[#00D09C]/50 cursor-pointer transition-all flex items-center justify-between font-mono text-xs"
-                >
-                  <div>
-                    <span className="font-bold text-[var(--text-primary)]">{stk.symbol}</span>
-                    <div className="text-[10px] text-[var(--text-secondary)]">{stk.name}</div>
+      <div className="grid md:grid-cols-2 2xl:grid-cols-3 gap-6">
+        <Panel
+          icon={<BarChart2 className="w-4 h-4 text-brand" />}
+          title="Nifty 50 movers"
+          badge={o && <LiveBadge state={o.indices[0]?.market_state} stale={o.stale} />}
+          action="Open Explore Stocks"
+          onAction={() => onNavigateTab('dashboard')}
+        >
+          {!o ? (
+            <SkeletonRows rows={4} className="h-11" />
+          ) : (
+            <div className="space-y-1.5">
+              {[...o.gainers.slice(0, 3), ...o.losers.slice(0, 2)].map((s) => (
+                <button key={s.symbol} onClick={() => onSelectStock(s.symbol)} className="w-full card-inner px-3 py-2 flex items-center justify-between hover:border-[var(--brand)] transition-colors">
+                  <div className="text-left">
+                    <div className="text-sm font-semibold">{s.symbol}</div>
+                    <div className="text-[11px] text-[var(--text-secondary)]">{s.sector}</div>
                   </div>
                   <div className="text-right">
-                    <div className="font-bold text-[var(--text-primary)]">{stk.price}</div>
-                    <div className={stk.isPositive ? 'text-[#00D09C]' : 'text-red-500'}>{stk.change}</div>
+                    <div className="text-sm font-mono tabular-nums">{formatPrice(s.price)}</div>
+                    <Change value={s.change_pct} text={s.change_pct_str} icon={false} className="text-[11px]" />
                   </div>
-                </div>
+                </button>
               ))}
             </div>
-          </div>
+          )}
+        </Panel>
 
-          <button
-            onClick={() => onNavigateTab('dashboard')}
-            className="w-full text-xs py-2 px-3 rounded-xl bg-[var(--card-inner)] border border-[var(--border-color)] text-[var(--text-primary)] font-mono font-bold hover:border-[#00D09C] transition-all flex items-center justify-center space-x-1"
-          >
-            <span>Open Stocks Explore</span>
-            <ChevronRight className="w-3.5 h-3.5 text-[#00D09C]" />
-          </button>
-        </div>
-
-        {/* Module 2: Global Risk Heatmap Preview */}
-        <div className="groww-card p-5 space-y-4 flex flex-col justify-between border border-[var(--border-color)] hover:border-[#00D09C]/40 transition-all rounded-3xl">
-          <div>
-            <div className="flex items-center justify-between border-b border-[var(--border-color)] pb-3 mb-3">
-              <div className="flex items-center space-x-2">
-                <Globe className="w-4 h-4 text-cyan-400" />
-                <h3 className="font-bold text-sm text-[var(--text-primary)] uppercase tracking-wider">Global Risk Heatmap</h3>
-              </div>
-              <span className="text-[10px] font-mono text-cyan-400 font-bold">22 Countries</span>
-            </div>
-
-            <div className="space-y-2 bg-[var(--card-inner)] p-3 rounded-2xl border border-[var(--border-color)] text-xs font-mono">
-              <div className="flex justify-between items-center text-red-400 font-bold">
-                <span>Middle East Transit</span>
-                <span>Brent $89.00/bbl</span>
-              </div>
-              <p className="text-[11px] text-[var(--text-secondary)] leading-relaxed">
-                Naval detour around Africa adding 14 shipping days.
-              </p>
-
-              <div className="pt-2 border-t border-[var(--border-color)] flex justify-between items-center text-[#00D09C] font-bold">
-                <span>India Infra Stimulus</span>
-                <span>Nifty 24,440.05</span>
-              </div>
-            </div>
-          </div>
-
-          <button
-            onClick={() => onNavigateTab('heatmap')}
-            className="w-full text-xs py-2 px-3 rounded-xl bg-[var(--card-inner)] border border-[var(--border-color)] text-[var(--text-primary)] font-mono font-bold hover:border-[#00D09C] transition-all flex items-center justify-center space-x-1"
-          >
-            <span>Open 22 Countries Map</span>
-            <ChevronRight className="w-3.5 h-3.5 text-[#00D09C]" />
-          </button>
-        </div>
-
-        {/* Module 3: IPOs Hub Preview */}
-        <div className="groww-card p-5 space-y-4 flex flex-col justify-between border border-[var(--border-color)] hover:border-[#00D09C]/40 transition-all rounded-3xl">
-          <div>
-            <div className="flex items-center justify-between border-b border-[var(--border-color)] pb-3 mb-3">
-              <div className="flex items-center space-x-2">
-                <Rocket className="w-4 h-4 text-amber-400" />
-                <h3 className="font-bold text-sm text-[var(--text-primary)] uppercase tracking-wider">IPOs Hub & Live GMP</h3>
-              </div>
-              <span className="text-[10px] font-mono text-amber-400 font-bold">Mainboard</span>
-            </div>
-
-            <div className="space-y-2 font-mono text-xs">
-              {IPOS_LIST.slice(0, 2).map((ipo) => (
-                <div key={ipo.id} className="p-2.5 rounded-2xl bg-[var(--card-inner)] border border-[var(--border-color)] space-y-1">
-                  <div className="flex justify-between items-center font-bold text-[var(--text-primary)]">
-                    <span>{ipo.companyName}</span>
-                    <span className="text-[#00D09C]">{ipo.gmp} ({ipo.gmpPercentage})</span>
-                  </div>
-                  <div className="flex justify-between text-[10px] text-[var(--text-secondary)]">
-                    <span>Band: {ipo.priceBand}</span>
-                    <span className="text-amber-400 font-bold">Sub: {ipo.subscriptionTimes}</span>
-                  </div>
+        <Panel
+          icon={<Network className="w-4 h-4 text-indigo-400" />}
+          title="Scenarios from today's headlines"
+          action="Open Causal DAG"
+          onAction={() => onNavigateTab('causal')}
+        >
+          {scenarios.loading && !scenarios.data && <SkeletonRows rows={3} className="h-16" />}
+          {scenarios.data?.scenarios.length === 0 && (
+            <p className="text-xs text-[var(--text-secondary)]">No macro-moving headlines detected right now.</p>
+          )}
+          <div className="space-y-2">
+            {scenarios.data?.scenarios.slice(0, 3).map((s) => (
+              <div key={s.headline} className="card-inner p-3 space-y-1.5">
+                <p className="text-xs font-semibold leading-snug line-clamp-2">{s.headline}</p>
+                <div className="flex flex-wrap gap-1.5 text-[10px]">
+                  {s.simulation.winners?.slice(0, 2).map((w) => (
+                    <span key={w.id} className="chip text-up">▲ {w.label.split(' (')[0]}</span>
+                  ))}
+                  {s.simulation.losers?.slice(0, 2).map((w) => (
+                    <span key={w.id} className="chip text-down">▼ {w.label.split(' (')[0]}</span>
+                  ))}
                 </div>
-              ))}
-            </div>
-          </div>
-
-          <button
-            onClick={() => onNavigateTab('ipos')}
-            className="w-full text-xs py-2 px-3 rounded-xl bg-[var(--card-inner)] border border-[var(--border-color)] text-[var(--text-primary)] font-mono font-bold hover:border-[#00D09C] transition-all flex items-center justify-center space-x-1"
-          >
-            <span>Open IPOs Hub</span>
-            <ChevronRight className="w-3.5 h-3.5 text-[#00D09C]" />
-          </button>
-        </div>
-
-        {/* Module 4: Commodities Exchange Preview */}
-        <div className="groww-card p-5 space-y-4 flex flex-col justify-between border border-[var(--border-color)] hover:border-[#00D09C]/40 transition-all rounded-3xl">
-          <div>
-            <div className="flex items-center justify-between border-b border-[var(--border-color)] pb-3 mb-3">
-              <div className="flex items-center space-x-2">
-                <Flame className="w-4 h-4 text-orange-400" />
-                <h3 className="font-bold text-sm text-[var(--text-primary)] uppercase tracking-wider">Commodities Exchange</h3>
               </div>
-              <span className="text-[10px] font-mono text-orange-400 font-bold">MCX / LME</span>
-            </div>
+            ))}
+          </div>
+        </Panel>
 
-            <div className="space-y-2 font-mono text-xs">
-              {COMMODITIES_EXCHANGE_LIST.slice(0, 3).map((c) => (
-                <div key={c.symbol} className="p-2.5 rounded-2xl bg-[var(--card-inner)] border border-[var(--border-color)] flex justify-between items-center">
+        <Panel
+          icon={<Flame className="w-4 h-4 text-orange-400" />}
+          title="Commodities"
+          badge={commodities.data && <LiveBadge state={commodities.data.items[0]?.market_state} stale={commodities.data.stale} />}
+          action="Open Commodities"
+          onAction={() => onNavigateTab('commodities')}
+        >
+          {!commodities.data ? (
+            <SkeletonRows rows={4} className="h-10" />
+          ) : (
+            <div className="space-y-1.5">
+              {commodities.data.items.filter((c) => ['brent', 'gold', 'silver', 'natgas', 'copper'].includes(c.id)).map((c) => (
+                <div key={c.id} className="card-inner px-3 py-2 flex items-center justify-between">
                   <div>
-                    <span className="font-bold text-[var(--text-primary)]">{c.name}</span>
-                    <div className="text-[10px] text-[var(--text-secondary)]">{c.category}</div>
+                    <div className="text-sm font-semibold">{c.name}</div>
+                    <div className="text-[10px] text-[var(--text-secondary)]">{c.unit}</div>
                   </div>
+                  <Sparkline data={c.sparkline} positive={c.is_positive} width={60} height={22} />
                   <div className="text-right">
-                    <div className="font-bold text-[var(--text-primary)]">{(c as any).price || c.spotPrice}</div>
-                    <div className={c.isPositive ? 'text-[#00D09C]' : 'text-red-500'}>{c.change}</div>
+                    <div className="text-sm font-mono tabular-nums">{formatNumber(c.price, 2, 'en-US')}</div>
+                    <Change value={c.change_pct} text={c.change_pct_str} icon={false} className="text-[11px]" />
                   </div>
                 </div>
               ))}
             </div>
-          </div>
+          )}
+        </Panel>
 
-          <button
-            onClick={() => onNavigateTab('commodities')}
-            className="w-full text-xs py-2 px-3 rounded-xl bg-[var(--card-inner)] border border-[var(--border-color)] text-[var(--text-primary)] font-mono font-bold hover:border-[#00D09C] transition-all flex items-center justify-center space-x-1"
-          >
-            <span>Open Commodities</span>
-            <ChevronRight className="w-3.5 h-3.5 text-[#00D09C]" />
-          </button>
-        </div>
-
-        {/* Module 5: AI Causal DAG OS Preview */}
-        <div className="groww-card p-5 space-y-4 flex flex-col justify-between border border-[var(--border-color)] hover:border-[#00D09C]/40 transition-all rounded-3xl">
-          <div>
-            <div className="flex items-center justify-between border-b border-[var(--border-color)] pb-3 mb-3">
-              <div className="flex items-center space-x-2">
-                <Network className="w-4 h-4 text-purple-400" />
-                <h3 className="font-bold text-sm text-[var(--text-primary)] uppercase tracking-wider">AI Causal Scenario OS</h3>
-              </div>
-              <span className="text-[10px] font-mono text-purple-400 font-bold">DAG Visualizer</span>
-            </div>
-
-            <div className="p-3 rounded-2xl bg-[var(--card-inner)] border border-[var(--border-color)] space-y-2 text-xs font-mono">
-              <div className="font-bold text-[var(--text-primary)]">Middle East Conflict & Crude Oil Spike</div>
-              <p className="text-[11px] text-[var(--text-secondary)] leading-relaxed">
-                Naval tension drives Brent Crude +12%; increases jet fuel & freight costs.
-              </p>
-              <div className="flex justify-between text-[10px] text-amber-400 font-bold pt-1 border-t border-[var(--border-color)]">
-                <span>Confidence: 89%</span>
-                <span>Impact: 84/100</span>
-              </div>
-            </div>
-          </div>
-
-          <button
-            onClick={() => onNavigateTab('causal')}
-            className="w-full text-xs py-2 px-3 rounded-xl bg-[var(--card-inner)] border border-[var(--border-color)] text-[var(--text-primary)] font-mono font-bold hover:border-[#00D09C] transition-all flex items-center justify-center space-x-1"
-          >
-            <span>Open Causal DAG</span>
-            <ChevronRight className="w-3.5 h-3.5 text-[#00D09C]" />
-          </button>
-        </div>
-
-        {/* Module 6: Sentiment, Protests & Governance Radar */}
-        <div className="groww-card p-5 space-y-4 flex flex-col justify-between border border-[var(--border-color)] hover:border-[#00D09C]/40 transition-all rounded-3xl">
-          <div>
-            <div className="flex items-center justify-between border-b border-[var(--border-color)] pb-3 mb-3">
-              <div className="flex items-center space-x-2">
-                <Newspaper className="w-4 h-4 text-[#00D09C]" />
-                <h3 className="font-bold text-sm text-[var(--text-primary)] uppercase tracking-wider">Governance & Sentiment Radar</h3>
-              </div>
-              <span className="text-[10px] font-mono text-[#00D09C] font-bold">Protests & Audits</span>
-            </div>
-
-            <div className="space-y-2 font-mono text-xs">
-              {RECENT_NEWS.slice(0, 2).map((news) => (
-                <div key={news.id} className="p-2.5 rounded-2xl bg-[var(--card-inner)] border border-[var(--border-color)] space-y-1">
-                  <div className="flex justify-between items-center font-bold text-[var(--text-primary)]">
-                    <span className="text-[#00D09C]">{news.category}</span>
-                    <span className="text-[10px] text-[var(--text-secondary)]">{news.time}</span>
+        <Panel
+          icon={<Rocket className="w-4 h-4 text-amber-400" />}
+          title="IPO pipeline"
+          badge={ipos.data && <span className="chip">{ipos.data.source === 'live' ? 'Live feed' : `Snapshot ${ipos.data.as_of ?? ''}`}</span>}
+          action="Open IPOs"
+          onAction={() => onNavigateTab('ipos')}
+        >
+          {!ipos.data ? (
+            <SkeletonRows rows={3} className="h-12" />
+          ) : openIpos.length === 0 ? (
+            <p className="text-xs text-[var(--text-secondary)]">No open or upcoming IPOs.</p>
+          ) : (
+            <div className="space-y-1.5">
+              {openIpos.map((i) => (
+                <div key={i.id} className="card-inner px-3 py-2 flex items-center justify-between">
+                  <div className="min-w-0">
+                    <div className="text-sm font-semibold truncate">{i.companyName}</div>
+                    <div className="text-[10px] text-[var(--text-secondary)]">{i.category} · {i.priceBand ?? 'Price TBA'}</div>
                   </div>
-                  <p className="text-[11px] text-[var(--text-secondary)] font-sans font-medium line-clamp-2">{news.title}</p>
+                  <span className={`chip ${i.gmp?.startsWith('-') ? 'text-down' : 'text-up'}`}>GMP {i.gmpPercentage ?? '—'}</span>
                 </div>
               ))}
             </div>
-          </div>
+          )}
+        </Panel>
 
-          <button
-            onClick={() => onNavigateTab('news')}
-            className="w-full text-xs py-2 px-3 rounded-xl bg-[var(--card-inner)] border border-[var(--border-color)] text-[var(--text-primary)] font-mono font-bold hover:border-[#00D09C] transition-all flex items-center justify-center space-x-1"
-          >
-            <span>Open Sector News</span>
-            <ChevronRight className="w-3.5 h-3.5 text-[#00D09C]" />
-          </button>
-        </div>
+        <Panel
+          icon={<Newspaper className="w-4 h-4 text-cyan-400" />}
+          title="High-impact news"
+          action="Open News Radar"
+          onAction={() => onNavigateTab('news')}
+        >
+          {topNews.length === 0 ? (
+            <SkeletonRows rows={3} className="h-12" />
+          ) : (
+            <div className="space-y-2">
+              {topNews.map((n) => (
+                <a key={n.id} href={n.link} target="_blank" rel="noopener noreferrer" className="block card-inner p-3 hover:border-[var(--brand)] transition-colors">
+                  <div className="text-[10px] text-[var(--text-secondary)] flex justify-between">
+                    <span>{n.source}</span>
+                    <span>{timeAgo(n.published)}</span>
+                  </div>
+                  <p className="text-xs font-semibold leading-snug line-clamp-2 mt-1">{n.title}</p>
+                </a>
+              ))}
+            </div>
+          )}
+        </Panel>
+
+        <Panel
+          icon={<Globe className="w-4 h-4 text-sky-400" />}
+          title="Sector performance (Nifty 50)"
+          action="Open Global Heatmap"
+          onAction={() => onNavigateTab('heatmap')}
+        >
+          {!o ? (
+            <SkeletonRows rows={5} className="h-6" />
+          ) : (
+            <div className="space-y-1.5">
+              {o.sectors.slice(0, 8).map((s) => {
+                const w = Math.min(100, Math.abs(s.change_pct) * 25);
+                return (
+                  <div key={s.name} className="flex items-center gap-2 text-xs">
+                    <span className="w-28 truncate text-[var(--text-secondary)]">{s.name}</span>
+                    <div className="flex-1 h-2 rounded-full bg-[var(--card-inner)] overflow-hidden">
+                      <div className={`h-full ${s.change_pct >= 0 ? 'bg-[var(--up)]' : 'bg-[var(--down)]'}`} style={{ width: `${Math.max(3, w)}%` }} />
+                    </div>
+                    <span className={`w-14 text-right font-mono tabular-nums ${s.change_pct >= 0 ? 'text-up' : 'text-down'}`}>
+                      {s.change_pct >= 0 ? '+' : ''}{s.change_pct.toFixed(2)}%
+                    </span>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </Panel>
       </div>
     </div>
   );

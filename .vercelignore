@@ -1,0 +1,6 @@
+backend/.venv
+**/__pycache__
+*.docx
+*.pptx
+diagrams
+screenshots

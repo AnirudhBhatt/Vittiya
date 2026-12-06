@@ -1,79 +1,167 @@
-# 🚀 VITTIYA AI — Real-Time Macroeconomic Causal DAG Engine & Financial Intelligence Platform
+# VITTIYA: Economic Intelligence Terminal
 
-> **Academic Major Project Dissertation & Full-Stack Financial Engineering System**  
-> **Specialization:** B.Tech Computer Science & Engineering (Full Stack Development)  
-> **Mentor:** Dr. Adeeb Mansoor Ansari  
+VITTIYA is a web terminal for Indian and global markets. It combines live prices and charts, an analysed news feed, a causal graph that traces how a macro shock moves through sectors and stocks, IPO tracking with grey market premium data, portfolio stress testing, and a market assistant that answers questions from live data.
+
+**Live app:** _link added after deployment_
 
 ---
 
-## 👥 Team Members
+## Team
 
-| Name | SAP ID | Program & Specialization | Role |
+| Name | SAP ID | Program | Role |
 | :--- | :--- | :--- | :--- |
-| **Anirudh Bhatt (ME)** | `500119692` | B.Tech CSE (Full Stack Development) | Core System Architect & Graph Engine Developer |
-| **Himanshu Kadyan** | `500124212` | B.Tech CSE (Full Stack Development) | Full Stack & Real-Time Market Data Engineer |
-| **Ishita Pradhan** | `500119414` | B.Tech CSE (Full Stack Development) | UI/UX & Groww Design System Engineer |
-| **Pranav Rai** | `500124723` | B.Tech CSE (Full Stack Development) | Data Analytics & Risk Modeling Engineer |
+| **Anirudh Bhatt** | 500119692 | B.Tech CSE (Full Stack Development) | System architect, causal graph engine |
+| **Himanshu Kadyan** | 500124212 | B.Tech CSE (Full Stack Development) | Full stack and market data |
+| **Ishita Pradhan** | 500119414 | B.Tech CSE (Full Stack Development) | UI/UX and design system |
+| **Pranav Rai** | 500124723 | B.Tech CSE (Full Stack Development) | Data analytics and risk modelling |
+
+**Mentor:** Dr. Adeeb Mansoor Ansari
 
 ---
 
-## 📦 Team Share Pack Folder
-A complete distribution bundle containing source code, screenshots, and submission documents is available in:  
-📁 [`Team_Share_Pack/`](file:///Users/anirudhbhatt/Major%20Project/Team_Share_Pack)
+## Features
+
+| Module | What it does |
+| :--- | :--- |
+| **Dashboard** | Market breadth, index cards with sparklines, Nifty 50 movers, commodities, open IPOs and scenarios built from today's headlines. |
+| **Explore Stocks** | All Nifty 50 constituents with live quotes, sector performance, an index chart with 1D to 5Y timeframes and a saved watchlist. |
+| **Stock detail** | Candlestick or line chart (1D, 1W, 1M, 3M, 6M, 1Y, 5Y) with SMA 20/50, RSI and volume, day and 52-week ranges, returns, volatility, dividends, company news and a SIP planner based on the stock's own 5-year CAGR. Prices show in the instrument's currency (₹, $ and so on). |
+| **News Radar** | Headlines from Indian and global finance feeds, deduplicated, scored for sentiment, tagged by category and scope, with 1st, 2nd and 3rd-order effects derived from the causal graph. Refreshes every 3 minutes. |
+| **Causal DAG** | Type any scenario ("crude spikes to $110", "RBI cuts repo by 50 bps"). The engine parses the triggers, propagates them through a weighted graph of macro drivers and sectors, anchors the result to live prices, and shows impact, risk, opportunity and confidence with the formulas behind them. |
+| **Causal Brain** | Runs the engine on today's most market-moving headlines and lists the sectors and stocks that benefit or are exposed, with short-term or structural horizons. |
+| **IPOs** | Open, upcoming, closed and listed Mainboard and SME issues with price band, GMP, subscription and listing gains. Track the issues you applied for. |
+| **Commodities** | Energy, metals and agricultural futures with session ranges and the Indian sectors each one affects. |
+| **FX & Currency** | Live rupee cross rates, a conversion cost calculator (markup, GST slabs, fixed fees) and history charts. |
+| **Global Markets Map** | World map of benchmark indices coloured by the day's move, trade lanes that matter to India, and country headlines. |
+| **Supply Chain** | Input sensitivities, suppliers, customers and revenue mix for major Indian companies, with live prices for each input. |
+| **Portfolio Stress Test** | Enter holdings, choose or type a shock, and get an estimated move per stock from its sector link and 1-year beta to the Nifty 50. |
+| **Calculators** | SIP, FD, lumpsum, SWP, mutual fund CAGR, SSY, income tax (old vs new), PPF, EPF, RD, EMI, GST and XIRR. |
+| **Assistant** | Chat that calls live tools (quotes, stock stats, symbol search, news, causal simulation, IPOs, calculations) and links straight to the right screen. |
+
+Also included: a live ticker strip with NSE and US session status, `Ctrl/Cmd + K` search across NSE, BSE and US listings, high-impact news alerts, dark and light themes, and a responsive layout for phones. Watchlist, holdings, SIP plans, tracked IPOs and chat history are saved in the browser.
 
 ---
 
-## 📸 Live Website Screenshots Gallery
+## Architecture
 
-| Screen | Description | Actual Website Interface |
+```
+React + Vite frontend  ──/api──▶  FastAPI backend  ──▶  Yahoo Finance (quotes, charts, search)
+                                        │             ──▶  RSS news feeds (Economic Times, Moneycontrol, Mint, NDTV Profit, Google News)
+                                        │             ──▶  IPO Guru API (IPO and GMP data, optional key)
+                                        │             ──▶  Groq or any OpenAI-compatible model API (optional key)
+                                        └── in-memory TTL cache with stale fallback, per-IP rate limits
+```
+
+**Backend modules (`backend/`)**
+
+| File | Responsibility |
+| :--- | :--- |
+| `main.py` | API routes, CORS, gzip, rate limiting |
+| `market.py` | Batched quotes, OHLCV candles per timeframe, stock statistics, symbol search, exchange session logic |
+| `symbols.py` | Index, commodity, FX and Nifty 50 symbol maps (for example `MIDCPNIFTY → NIFTY_MID_SELECT.NS`, `BRENT → BZ=F`) |
+| `news.py` | Feed ingestion, deduplication (URL and title similarity), sentiment lexicon, categorisation, ripple effects |
+| `causal.py` | Weighted causal DAG, trigger parsing, topological propagation, scoring |
+| `ipo.py` | Live IPO feed with a bundled snapshot fallback |
+| `chat.py` | Assistant with tool calling and a deterministic fallback when no model key is set |
+| `cache.py` | Async TTL cache |
+
+### Causal engine in brief
+
+1. Triggers are parsed from text (for example "crude", "repo rate", "monsoon") with a direction and magnitude.
+2. Shocks propagate through the graph in topological order. Each edge has an elasticity, a lag in days and a reason; every hop is damped by 0.85.
+3. Sector scores use `100 × tanh(x / 3)`. Confidence starts at `0.92^hops` and moves by ±0.04 when live prices confirm or contradict the expected direction.
+
+### API
+
+| Method | Path | Description |
 | :--- | :--- | :--- |
-| **01. Master Executive Dashboard** | Global Economic Intelligence Command Center featuring live market ticker strip, Top Gainers, Global Risk Heatmap, and News Radar. | ![Master Executive Dashboard](Team_Share_Pack/screenshots/01_vittiya_master_executive_dashboard.png) |
-| **02. AI Causal DAG Engine Visualizer** | Multi-node Directed Acyclic Graph modeling macro shock ripples with interactive Impact (88/100), Opportunity (42/100), and Risk (91/100) topological mathematical scores. | ![AI Causal DAG Visualizer](Team_Share_Pack/screenshots/02_ai_causal_dag_visualizer.png) |
-| **03. Groww-Style Real-Time IPOs Hub** | Tabbed listing of Open, Closed, Upcoming, and Applied IPOs with live Grey Market Premium (GMP) returns, subscription multiples (QIB/NII/Retail), and bidding calculator. | ![Groww Real-Time IPOs Hub](Team_Share_Pack/screenshots/03_groww_ipos_hub_realtime.png) |
-| **04. Local & Global News Connectivity Radar** | Real-time news analysis linking international geopolitical events to Indian state issues, displaying 1st/2nd/3rd order ripples and Actionable Investment Opportunities. | ![Macro News Connectivity Radar](Team_Share_Pack/screenshots/04_macro_news_connectivity_radar.png) |
-| **05. Supply Chain Dependency Explorer** | Upstream commodity sensitivities matrix, multi-tier supplier dependency graph, and vulnerability index scoring. | ![Supply Chain Dependency Explorer](Team_Share_Pack/screenshots/05_supply_chain_dependency_explorer.png) |
+| GET | `/api/health` | Status and configured integrations |
+| GET | `/api/ticker-strip` | Header ticker with session status |
+| GET | `/api/quotes?symbols=` | Batched quotes |
+| GET | `/api/stock/{symbol}` | Stock detail and statistics |
+| GET | `/api/candles/{symbol}?tf=1D` | OHLCV candles for `1D, 1W, 1M, 3M, 6M, 1Y, 5Y` |
+| GET | `/api/search?q=` | Symbol search |
+| GET | `/api/markets/overview` | Indices, Nifty 50, movers, sectors, breadth |
+| GET | `/api/commodities`, `/api/fx`, `/api/heatmap` | Commodity, currency and country index quotes |
+| GET | `/api/news`, `/api/news/search?q=` | Analysed news feed and search |
+| GET | `/api/ipos` | IPO list |
+| POST | `/api/simulate` | Causal simulation for a text scenario |
+| GET | `/api/causal/graph`, `/api/causal/live` | Graph definition and headline scenarios |
+| POST | `/api/portfolio/stress` | Portfolio stress test |
+| POST | `/api/chat` | Assistant |
 
 ---
 
-## 🛠️ Architecture & Tech Stack
+## Run locally
 
-```
-                        ┌────────────────────────────────────────────────────────┐
-                        │              VITTIYA AI FRONTEND (Vite + React 18)     │
-                        └───────────────────────────┬────────────────────────────┘
-                                                    │
-             ┌──────────────────────────────────────┼──────────────────────────────────────┐
-             ▼                                      ▼                                      ▼
-┌─────────────────────────┐            ┌─────────────────────────┐            ┌─────────────────────────┐
-│   AI CAUSAL DAG ENGINE  │            │  LIVE MARKETS STREAMER  │            │     GROWW IPOS HUB      │
-│  (@xyflow/react v12)    │            │ (Yahoo Finance + 1.8s)  │            │  (Open/Closed/Upcoming) │
-└────────────┬────────────┘            └────────────┬────────────┘            └────────────┬────────────┘
-             │                                      │                                      │
-             └──────────────────────────────────────┼──────────────────────────────────────┘
-                                                    ▼
-                        ┌────────────────────────────────────────────────────────┐
-                        │      TAILWIND CSS 3.4 & GROWW DARK DESIGN SYSTEM       │
-                        └───────────────────────────┬────────────────────────────┘
-```
-
----
-
-## 💻 Local Setup & Execution Guide
+Requirements: Node.js 20+ and Python 3.11+.
 
 ```bash
-# Install dependencies
+# 1. Backend
+cd backend
+python3 -m venv .venv
+source .venv/bin/activate
+pip install -r requirements.txt
+uvicorn main:app --reload --port 8000
+```
+
+```bash
+# 2. Frontend (new terminal, project root)
 npm install
-
-# Launch Vite development server
 npm run dev
+```
 
-# Build for production
+Open http://localhost:5173. Vite forwards `/api` to the backend on port 8000.
+
+Optional keys go in the backend environment (see `.env.example`):
+
+| Variable | Purpose |
+| :--- | :--- |
+| `GROQ_API_KEY` | Enables the language model for the assistant (free key at console.groq.com). Without it, the assistant still answers from live tools. |
+| `LLM_BASE_URL`, `LLM_API_KEY`, `LLM_MODEL` | Use any other OpenAI-compatible provider or model. |
+| `IPOGURU_API_KEY` | Live IPO and GMP data. Without it, a bundled snapshot is shown with a notice. |
+| `ALLOWED_ORIGINS` | Allowed browser origins when the API is hosted on a different domain. |
+| `VITE_API_BASE_URL` | Frontend setting for a separately hosted API. Leave empty when both are on one domain. |
+
+Checks:
+
+```bash
+npm run lint
 npm run build
 ```
 
 ---
 
-## 📂 Submission Documents Included in `Team_Share_Pack/documents/`
-1. 📄 **`Major.docx`**: Ultra-detailed 27-section Academic Project Synopsis document.
-2. 📊 **`Vittiya_Presentation_Deck.pptx`**: 10-slide Seminar & Evaluation PowerPoint deck matching `ppt_format.pptx`.
-3. 📄 **`Vittiya_Project_Synopsis_Completed.docx`**: Complete synopsis documentation following exact guide template.
+## Deployment
+
+The project deploys to Vercel's free tier as one project: the Vite build is served as static files and `api/index.py` runs the FastAPI app as a Python function (see `vercel.json`). Import the GitHub repository in Vercel, add the optional keys above under Environment Variables, and deploy.
+
+`render.yaml` is included for hosting the API on Render's free tier instead. In that case set `VITE_API_BASE_URL` on the frontend and `ALLOWED_ORIGINS` on the API.
+
+---
+
+## Folder structure
+
+```
+├── api/index.py              Vercel function entry point
+├── backend/                  FastAPI service (see table above)
+│   └── data/ipo_snapshot.json
+├── src/
+│   ├── App.tsx               Shell, navigation, news wire
+│   ├── components/
+│   │   ├── common/           Header ticker, search, chart, logo
+│   │   ├── ui/               Shared UI primitives
+│   │   └── modules/          One folder per feature
+│   ├── hooks/                useApi (polling), usePersistentState
+│   ├── lib/                  Formatting helpers, timeframes
+│   └── services/api.ts       Typed API client
+├── diagrams/, screenshots/   Project report material
+├── vercel.json, render.yaml  Deployment configs
+└── .env.example
+```
+
+---
+
+## Data and disclaimer
+
+Market data comes from public Yahoo Finance endpoints and may be delayed. IPO data is provided by IPO Guru. News belongs to the respective publishers and links to the original articles. VITTIYA is an educational project; nothing in it is investment advice.

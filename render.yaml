@@ -1,0 +1,21 @@
+# Optional: host the API on Render's free web service instead of Vercel functions.
+# Then set VITE_API_BASE_URL on the frontend to the Render URL and
+# ALLOWED_ORIGINS on this service to the frontend URL.
+services:
+  - type: web
+    name: vittiya-api
+    runtime: python
+    plan: free
+    rootDir: backend
+    buildCommand: pip install -r requirements.txt
+    startCommand: uvicorn main:app --host 0.0.0.0 --port $PORT
+    healthCheckPath: /api/health
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.12.7
+      - key: GROQ_API_KEY
+        sync: false
+      - key: IPOGURU_API_KEY
+        sync: false
+      - key: ALLOWED_ORIGINS
+        sync: false

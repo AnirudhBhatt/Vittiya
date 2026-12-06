@@ -1,478 +1,293 @@
-import { useState, useEffect } from 'react';
+import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  BellRing,
+  Bot,
+  Brain,
+  Calculator,
+  DollarSign,
+  Flame,
+  Globe,
+  Layers,
+  LayoutDashboard,
+  Network,
+  Newspaper,
+  Pause,
+  Play,
+  Radio,
+  Rocket,
+  ShieldAlert,
+  Sparkles,
+  X
+} from 'lucide-react';
 import { HeaderTicker } from './components/common/HeaderTicker';
+import type { SearchableAsset } from './components/common/GlobalSearchModal';
 import { ExecutiveMasterDashboard } from './components/modules/master/ExecutiveMasterDashboard';
 import { GrowwDashboard } from './components/modules/stocks/GrowwDashboard';
 import { StockDetailView } from './components/modules/stocks/StockDetailView';
-import { CausalGraphFlow } from './components/modules/risk/CausalGraphFlow';
-import { CausalBrainHub } from './components/modules/brain/CausalBrainHub';
-import { IPOsHub } from './components/modules/ipo/IPOsHub';
 import { NewsHub } from './components/modules/news/NewsHub';
-import { CommoditiesExchange } from './components/modules/commodities/CommoditiesExchange';
-import { CurrencyConverterHub } from './components/modules/forex/CurrencyConverterHub';
-import { FinancialCalculatorsHub } from './components/modules/calculators/FinancialCalculatorsHub';
-import { GlobalHeatmap } from './components/modules/risk/GlobalHeatmap';
-import { SupplyChainExplorer } from './components/modules/risk/SupplyChainExplorer';
-import { PortfolioStressTester } from './components/modules/risk/PortfolioStressTester';
-import { AIChatAssistant } from './components/modules/ai-assistant/AIChatAssistant';
-import { RECENT_NEWS, type NewsItem } from './data/mockData';
-import {
-  LayoutDashboard,
-  Network,
-  Globe,
-  ShieldAlert,
-  Bot,
-  Layers,
-  Newspaper,
-  BellRing,
-  Flame,
-  Rocket,
-  Sparkles,
-  DollarSign,
-  Calculator,
-  Brain,
-  TrendingUp,
-  TrendingDown,
-  Radio
-} from 'lucide-react';
+import { NewsCard } from './components/modules/news/NewsCard';
+import { api } from './services/api';
+import { useApi } from './hooks/useApi';
+import { clockTime } from './lib/format';
+import { ErrorState, SkeletonRows } from './components/ui';
+
+// Heavier modules (graph, map, calculators) load on first visit to keep the initial bundle small.
+const CausalGraphFlow = lazy(() => import('./components/modules/risk/CausalGraphFlow').then((m) => ({ default: m.CausalGraphFlow })));
+const GlobalHeatmap = lazy(() => import('./components/modules/risk/GlobalHeatmap').then((m) => ({ default: m.GlobalHeatmap })));
+const FinancialCalculatorsHub = lazy(() => import('./components/modules/calculators/FinancialCalculatorsHub').then((m) => ({ default: m.FinancialCalculatorsHub })));
+const SupplyChainExplorer = lazy(() => import('./components/modules/risk/SupplyChainExplorer').then((m) => ({ default: m.SupplyChainExplorer })));
+const PortfolioStressTester = lazy(() => import('./components/modules/risk/PortfolioStressTester').then((m) => ({ default: m.PortfolioStressTester })));
+const CurrencyConverterHub = lazy(() => import('./components/modules/forex/CurrencyConverterHub').then((m) => ({ default: m.CurrencyConverterHub })));
+const CommoditiesExchange = lazy(() => import('./components/modules/commodities/CommoditiesExchange').then((m) => ({ default: m.CommoditiesExchange })));
+const IPOsHub = lazy(() => import('./components/modules/ipo/IPOsHub').then((m) => ({ default: m.IPOsHub })));
+const CausalBrainHub = lazy(() => import('./components/modules/brain/CausalBrainHub').then((m) => ({ default: m.CausalBrainHub })));
+const AIChatAssistant = lazy(() => import('./components/modules/ai-assistant/AIChatAssistant').then((m) => ({ default: m.AIChatAssistant })));
+
+const TABS = [
+  { key: 'masterDashboard', label: 'Dashboard', icon: Sparkles },
+  { key: 'dashboard', label: 'Explore Stocks', icon: LayoutDashboard },
+  { key: 'news', label: 'News Radar', icon: Newspaper },
+  { key: 'causal', label: 'Causal DAG', icon: Network },
+  { key: 'brain', label: 'Causal Brain', icon: Brain },
+  { key: 'ipos', label: 'IPOs', icon: Rocket },
+  { key: 'commodities', label: 'Commodities', icon: Flame },
+  { key: 'currency', label: 'FX & Currency', icon: DollarSign },
+  { key: 'heatmap', label: 'Global Heatmap', icon: Globe },
+  { key: 'supply', label: 'Supply Chain', icon: Layers },
+  { key: 'portfolio', label: 'Portfolio Stress', icon: ShieldAlert },
+  { key: 'calcHub', label: 'Calculators', icon: Calculator },
+  { key: 'chat', label: 'AI Assistant', icon: Bot }
+] as const;
+
+type TabKey = (typeof TABS)[number]['key'] | 'stockDetail';
+const TAB_KEYS = new Set<string>([...TABS.map((t) => t.key), 'stockDetail']);
+const TAB_ALIASES: Record<string, TabKey> = { stocks: 'dashboard', calculators: 'calcHub', 'ipo-hub': 'ipos', 'risk-brain': 'brain' };
+
+function readUrl(): { tab: TabKey; symbol: string } {
+  const p = new URLSearchParams(window.location.search);
+  const raw = p.get('tab') ?? 'masterDashboard';
+  const tab = (TAB_ALIASES[raw] ?? (TAB_KEYS.has(raw) ? raw : 'masterDashboard')) as TabKey;
+  return { tab, symbol: (p.get('symbol') || 'RELIANCE').toUpperCase() };
+}
 
 export function App() {
-  const [activeTab, setActiveTab] = useState<'masterDashboard' | 'dashboard' | 'stockDetail' | 'brain' | 'causal' | 'ipos' | 'news' | 'commodities' | 'currency' | 'calcHub' | 'heatmap' | 'supply' | 'portfolio' | 'chat'>('masterDashboard');
-  const [selectedStockSymbol, setSelectedStockSymbol] = useState<string>('TATASTEEL');
-  const [activeScenarioId, setActiveScenarioId] = useState<string>('scen-oil-crisis');
-  const [newsFeed, setNewsFeed] = useState<NewsItem[]>(RECENT_NEWS);
-  const [newsSourceFilter, setNewsSourceFilter] = useState<string>('ALL');
-  const [latestToast, setLatestToast] = useState<string | null>(null);
-  const [isAutoStreamActive, setIsAutoStreamActive] = useState<boolean>(true);
-  
-  // Dark / White (Light) Theme State Management
-  const [theme, setTheme] = useState<'dark' | 'light'>(() => {
-    const saved = localStorage.getItem('vittiya_theme');
-    return (saved === 'light' || saved === 'dark') ? saved : 'dark';
-  });
+  const initial = useMemo(readUrl, []);
+  const [activeTab, setActiveTab] = useState<TabKey>(initial.tab);
+  const [selectedSymbol, setSelectedSymbol] = useState(initial.symbol);
+  const [simQuery, setSimQuery] = useState<string>('');
+  const [streamOn, setStreamOn] = useState(true);
+  const [sourceFilter, setSourceFilter] = useState('ALL');
+  const [toast, setToast] = useState<{ title: string; source: string } | null>(null);
+  const [theme, setTheme] = useState<'dark' | 'light'>(() =>
+    localStorage.getItem('vittiya_theme') === 'light' ? 'light' : 'dark'
+  );
+
+  // One shared live news feed (sidebar, alerts, News Radar), refreshed every 3 minutes
+  const news = useApi(() => api.news('ALL', 'ALL', 120), [], streamOn ? 180000 : undefined);
+  const seenIds = useRef<Set<string> | null>(null);
+
   useEffect(() => {
-    const params = new URLSearchParams(window.location.search);
-    const tabParam = params.get('tab');
-    if (tabParam) {
-      if (tabParam === 'causal') setActiveTab('causal');
-      else if (tabParam === 'ipos') setActiveTab('ipos');
-      else if (tabParam === 'news') setActiveTab('news');
-      else if (tabParam === 'dashboard' || tabParam === 'stocks') setActiveTab('dashboard');
-      else if (tabParam === 'calcHub' || tabParam === 'calculators') setActiveTab('calcHub');
-      else if (tabParam === 'supply') setActiveTab('supply');
-      else if (tabParam === 'commodities') setActiveTab('commodities');
-      else if (tabParam === 'brain') setActiveTab('brain');
+    const items = news.data?.items;
+    if (!items) return;
+    if (seenIds.current === null) {
+      seenIds.current = new Set(items.map((i) => i.id));
+      return;
     }
-  }, []);
+    const fresh = items.filter((i) => !seenIds.current!.has(i.id));
+    fresh.forEach((i) => seenIds.current!.add(i.id));
+    const important = fresh.find((i) => i.impactSeverity === 'HIGH') ?? fresh[0];
+    if (important && streamOn) {
+      setToast({ title: important.title, source: important.source });
+      const t = setTimeout(() => setToast(null), 6000);
+      return () => clearTimeout(t);
+    }
+  }, [news.data, streamOn]);
 
   useEffect(() => {
     localStorage.setItem('vittiya_theme', theme);
-    if (theme === 'light') {
-      document.documentElement.classList.add('light-theme');
-      document.body.classList.add('light-theme');
-    } else {
-      document.documentElement.classList.remove('light-theme');
-      document.body.classList.remove('light-theme');
-    }
+    document.documentElement.classList.toggle('light-theme', theme === 'light');
   }, [theme]);
 
-  const toggleTheme = () => {
-    setTheme((prev) => (prev === 'dark' ? 'light' : 'dark'));
-  };
-
-  // Live News Ingestion Engine
+  // Keep the URL shareable: ?tab=...&symbol=...
   useEffect(() => {
-    if (!isAutoStreamActive) return;
+    const p = new URLSearchParams();
+    if (activeTab !== 'masterDashboard') p.set('tab', activeTab);
+    if (activeTab === 'stockDetail') p.set('symbol', selectedSymbol);
+    const qs = p.toString();
+    window.history.replaceState(null, '', qs ? `?${qs}` : window.location.pathname);
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }, [activeTab, selectedSymbol]);
 
-    const newsTemplates: Omit<NewsItem, 'id' | 'time'>[] = [
-      {
-        title: 'Moneycontrol Pro Flash: HDFC Bank Credit Growth Accelerates 14.8% YoY in Q1',
-        source: 'Moneycontrol Pro',
-        category: 'Banking',
-        impactSeverity: 'HIGH',
-        sentimentScore: 82,
-        sentimentLabel: 'BULLISH MOMENTUM',
-        firstOrder: 'Net Interest Margin (NIM) expands by 12 bps to 3.84%',
-        secondOrder: 'Private banking sector valuation multiple re-rates upward',
-        thirdOrder: 'FII net inflows cross ₹2,400 Cr in single session',
-        affectedSectors: ['Banking', 'Credit Markets', 'NBFCs']
-      },
-      {
-        title: 'Bloomberg Wire: Red Sea Naval Escalation Spikes Tanker Freight Rates by +35%',
-        source: 'Bloomberg Terminal',
-        category: 'Geopolitics',
-        impactSeverity: 'HIGH',
-        sentimentScore: -78,
-        sentimentLabel: 'EXTREME FEAR',
-        firstOrder: 'Spot Brent Crude oil climbs to $89.00/bbl',
-        secondOrder: 'Aviation jet fuel procurement budgets swell +4.8%',
-        thirdOrder: 'Airlines operating profit margins contract by 2.2%',
-        affectedSectors: ['Refineries', 'Airlines', 'Global Freight']
-      }
-    ];
+  const navigate = useCallback((tab: string) => {
+    const key = (TAB_ALIASES[tab] ?? tab) as TabKey;
+    if (TAB_KEYS.has(key)) setActiveTab(key);
+  }, []);
 
-    let count = 0;
-    const interval = setInterval(() => {
-      const template = newsTemplates[count % newsTemplates.length];
-      count++;
-
-      const newItem: NewsItem = {
-        ...template,
-        id: `wire-news-${Date.now()}`,
-        time: 'Just Now'
-      };
-
-      setNewsFeed((prev) => [newItem, ...prev.slice(0, 6)]);
-      setLatestToast(`LIVE WIRE: [${template.source}] "${template.title.slice(0, 36)}..."`);
-
-      setTimeout(() => setLatestToast(null), 4000);
-    }, 7000);
-
-    return () => clearInterval(interval);
-  }, [isAutoStreamActive]);
-
-  const handleSearchQuery = (_query: string) => {
-    setSelectedStockSymbol(_query.toUpperCase());
+  const selectStock = useCallback((symbol: string) => {
+    setSelectedSymbol(symbol.toUpperCase());
     setActiveTab('stockDetail');
-  };
+  }, []);
 
-  const handleSelectSearchAsset = (asset: any) => {
-    if (asset.category === 'COMMODITIES') {
-      setActiveTab('commodities');
-    } else if (asset.category === 'IPOS') {
-      setActiveTab('ipos');
-    } else {
-      setSelectedStockSymbol(asset.symbol);
-      setActiveTab('stockDetail');
-    }
-  };
+  const selectAsset = useCallback(
+    (asset: SearchableAsset) => {
+      if (asset.category === 'IPOS') setActiveTab('ipos');
+      else selectStock(asset.symbol);
+    },
+    [selectStock]
+  );
 
-  const handleSelectStock = (symbol: string) => {
-    setSelectedStockSymbol(symbol);
-    setActiveTab('stockDetail');
-  };
+  const simulateHeadline = useCallback((headline: string) => {
+    setSimQuery(headline);
+    setActiveTab('causal');
+  }, []);
 
-  const handleNavigateTab = (tabKey: string) => {
-    setActiveTab(tabKey as any);
-  };
+  const sources = useMemo(() => {
+    const counts: Record<string, number> = {};
+    news.data?.items.forEach((i) => (counts[i.source] = (counts[i.source] ?? 0) + 1));
+    return Object.entries(counts)
+      .sort((a, b) => b[1] - a[1])
+      .slice(0, 5)
+      .map(([s]) => s);
+  }, [news.data]);
 
-  const filteredNewsFeed = newsFeed.filter((n) => {
-    if (newsSourceFilter === 'ALL') return true;
-    if (newsSourceFilter === 'BLOOMBERG') return n.source === 'Bloomberg Terminal';
-    if (newsSourceFilter === 'MONEYCONTROL') return n.source === 'Moneycontrol Pro';
-    return true;
-  });
+  const wire = useMemo(
+    () => (news.data?.items ?? []).filter((n) => sourceFilter === 'ALL' || n.source === sourceFilter).slice(0, 25),
+    [news.data, sourceFilter]
+  );
 
-  const getSourceBadge = (source: NewsItem['source']) => {
-    switch (source) {
-      case 'Bloomberg Terminal':
-        return <span className="px-2 py-0.5 rounded bg-red-600/20 text-red-400 font-mono font-extrabold text-[9px] border border-red-500/40">BLOOMBERG</span>;
-      case 'Moneycontrol Pro':
-        return <span className="px-2 py-0.5 rounded bg-[#00D09C]/20 text-[#00D09C] font-mono font-extrabold text-[9px] border border-[#00D09C]/40">MONEYCONTROL PRO</span>;
-      default:
-        return <span className="px-2 py-0.5 rounded bg-indigo-600/20 text-indigo-400 font-mono font-extrabold text-[9px] border border-indigo-500/40">{source}</span>;
-    }
-  };
+  const showSidebar = activeTab !== 'chat' && activeTab !== 'news';
 
   return (
-    <div className="min-h-screen bg-[var(--bg-primary)] text-[var(--text-primary)] flex flex-col font-sans selection:bg-[#00D09C] selection:text-[#0A0E1A] relative transition-colors duration-200">
-      {/* Groww Style Floating AI Toast Alert */}
-      {latestToast && (
-        <div className="fixed top-20 right-6 z-50 bg-[var(--card-bg)] border border-[#00D09C]/40 backdrop-blur-xl p-4 rounded-2xl shadow-2xl flex items-center space-x-3 text-xs animate-in slide-in-from-top-5 duration-300">
-          <div className="w-9 h-9 rounded-xl bg-[#00D09C]/20 border border-[#00D09C]/40 text-[#00D09C] flex items-center justify-center shrink-0">
-            <BellRing className="w-4 h-4 animate-bounce" />
+    <div className="min-h-screen bg-[var(--bg-primary)] text-[var(--text-primary)] flex flex-col selection:bg-[var(--brand)] selection:text-[#04110D]">
+      {toast && (
+        <div className="fixed bottom-5 right-5 z-50 max-w-sm groww-card p-4 flex gap-3 fade-up" role="status">
+          <div className="w-9 h-9 rounded-xl bg-[var(--brand-soft)] text-brand flex items-center justify-center shrink-0">
+            <BellRing className="w-4 h-4" />
           </div>
-          <div>
-            <div className="font-bold text-[var(--text-primary)] flex items-center space-x-1.5 font-mono">
-              <span>Bloomberg & Moneycontrol Wire</span>
-              <span className="text-[10px] px-1.5 py-0.2 rounded-full bg-[#00D09C]/20 text-[#00D09C] font-bold">LIVE</span>
-            </div>
-            <p className="text-[var(--text-secondary)] text-[11px] mt-0.5">{latestToast}</p>
+          <div className="min-w-0">
+            <div className="text-[11px] font-bold text-brand">New headline · {toast.source}</div>
+            <p className="text-xs text-[var(--text-secondary)] line-clamp-2">{toast.title}</p>
           </div>
+          <button onClick={() => setToast(null)} aria-label="Dismiss" className="text-[var(--text-muted)] hover:text-[var(--text-primary)]">
+            <X className="w-4 h-4" />
+          </button>
         </div>
       )}
 
-      {/* Top Header Navbar with Logo Navigation */}
-      <HeaderTicker
-        onSearch={handleSearchQuery}
-        onSelectAsset={handleSelectSearchAsset}
-        onLogoClick={() => setActiveTab('masterDashboard')}
-        onNavigateTab={handleNavigateTab}
-        activeScenarioId={activeScenarioId}
-        theme={theme}
-        onToggleTheme={toggleTheme}
-      />
-
-      {/* Groww Segmented Navigation Pill Bar with Full Widescreen Width & Visible Scroll Buttons */}
-      <div className="bg-[var(--bg-subnav)] border-b border-[var(--border-color)] px-6 py-3 sticky top-[108px] z-30 backdrop-blur-xl transition-colors duration-200">
-        <div className="max-w-[1800px] mx-auto flex items-center justify-between gap-2">
-          {/* Scrollable Pill Container */}
-          <div
-            id="subnav-pill-container"
-            className="flex items-center space-x-2 overflow-x-auto scrollbar-none scroll-smooth py-1 w-full"
-          >
-            <button
-              onClick={() => setActiveTab('masterDashboard')}
-              className={`groww-pill-tab shrink-0 flex items-center space-x-2 ${
-                activeTab === 'masterDashboard' ? 'groww-pill-tab-active' : 'groww-pill-tab-inactive'
-              }`}
-            >
-              <Sparkles className="w-4 h-4 text-[#00D09C]" />
-              <span>Master Dashboard</span>
-            </button>
-
-            <button
-              onClick={() => setActiveTab('brain')}
-              className={`groww-pill-tab shrink-0 flex items-center space-x-2 ${
-                activeTab === 'brain' ? 'groww-pill-tab-active' : 'groww-pill-tab-inactive'
-              }`}
-            >
-              <Brain className="w-4 h-4 text-purple-400" />
-              <span>AI Causal Brain</span>
-            </button>
-
-            <button
-              onClick={() => setActiveTab('dashboard')}
-              className={`groww-pill-tab shrink-0 flex items-center space-x-2 ${
-                activeTab === 'dashboard' || activeTab === 'stockDetail' ? 'groww-pill-tab-active' : 'groww-pill-tab-inactive'
-              }`}
-            >
-              <LayoutDashboard className="w-4 h-4" />
-              <span>Explore Stocks</span>
-            </button>
-
-            <button
-              onClick={() => setActiveTab('calcHub')}
-              className={`groww-pill-tab shrink-0 flex items-center space-x-2 ${
-                activeTab === 'calcHub' ? 'groww-pill-tab-active' : 'groww-pill-tab-inactive'
-              }`}
-            >
-              <Calculator className="w-4 h-4 text-[#00D09C]" />
-              <span>Calculators Hub</span>
-            </button>
-
-            <button
-              onClick={() => setActiveTab('causal')}
-              className={`groww-pill-tab shrink-0 flex items-center space-x-2 ${
-                activeTab === 'causal' ? 'groww-pill-tab-active' : 'groww-pill-tab-inactive'
-              }`}
-            >
-              <Network className="w-4 h-4" />
-              <span>Causal DAG Visualizer</span>
-            </button>
-
-            <button
-              onClick={() => setActiveTab('ipos')}
-              className={`groww-pill-tab shrink-0 flex items-center space-x-2 ${
-                activeTab === 'ipos' ? 'groww-pill-tab-active' : 'groww-pill-tab-inactive'
-              }`}
-            >
-              <Rocket className="w-4 h-4" />
-              <span>IPOs Hub</span>
-            </button>
-
-            <button
-              onClick={() => setActiveTab('news')}
-              className={`groww-pill-tab shrink-0 flex items-center space-x-2 ${
-                activeTab === 'news' ? 'groww-pill-tab-active' : 'groww-pill-tab-inactive'
-              }`}
-            >
-              <Newspaper className="w-4 h-4" />
-              <span>Sector News</span>
-            </button>
-
-            <button
-              onClick={() => setActiveTab('commodities')}
-              className={`groww-pill-tab shrink-0 flex items-center space-x-2 ${
-                activeTab === 'commodities' ? 'groww-pill-tab-active' : 'groww-pill-tab-inactive'
-              }`}
-            >
-              <Flame className="w-4 h-4" />
-              <span>Commodities Exchange</span>
-            </button>
-
-            <button
-              onClick={() => setActiveTab('currency')}
-              className={`groww-pill-tab shrink-0 flex items-center space-x-2 ${
-                activeTab === 'currency' ? 'groww-pill-tab-active' : 'groww-pill-tab-inactive'
-              }`}
-            >
-              <DollarSign className="w-4 h-4 text-[#00D09C]" />
-              <span>FX & Currency</span>
-            </button>
-
-            <button
-              onClick={() => setActiveTab('heatmap')}
-              className={`groww-pill-tab shrink-0 flex items-center space-x-2 ${
-                activeTab === 'heatmap' ? 'groww-pill-tab-active' : 'groww-pill-tab-inactive'
-              }`}
-            >
-              <Globe className="w-4 h-4" />
-              <span>Global Risk Heatmap</span>
-            </button>
-
-            <button
-              onClick={() => setActiveTab('supply')}
-              className={`groww-pill-tab shrink-0 flex items-center space-x-2 ${
-                activeTab === 'supply' ? 'groww-pill-tab-active' : 'groww-pill-tab-inactive'
-              }`}
-            >
-              <Layers className="w-4 h-4" />
-              <span>Supply Chain</span>
-            </button>
-
-            <button
-              onClick={() => setActiveTab('portfolio')}
-              className={`groww-pill-tab shrink-0 flex items-center space-x-2 ${
-                activeTab === 'portfolio' ? 'groww-pill-tab-active' : 'groww-pill-tab-inactive'
-              }`}
-            >
-              <ShieldAlert className="w-4 h-4" />
-              <span>Portfolio Stress</span>
-            </button>
-
-            <button
-              onClick={() => setActiveTab('chat')}
-              className={`groww-pill-tab shrink-0 flex items-center space-x-2 ${
-                activeTab === 'chat' ? 'groww-pill-tab-active' : 'groww-pill-tab-inactive'
-              }`}
-            >
-              <Bot className="w-4 h-4" />
-              <span>AI Assistant</span>
-            </button>
+      <div className="sticky top-0 z-40">
+        <HeaderTicker
+          onSelectAsset={selectAsset}
+          onLogoClick={() => setActiveTab('masterDashboard')}
+          onNavigateTab={navigate}
+          theme={theme}
+          onToggleTheme={() => setTheme((t) => (t === 'dark' ? 'light' : 'dark'))}
+          alerts={news.data?.items ?? []}
+        />
+        <nav className="bg-[var(--bg-subnav)] border-b border-[var(--border-color)] backdrop-blur-xl" aria-label="Modules">
+          <div className="max-w-[1800px] mx-auto px-4 sm:px-6 py-2 flex items-center gap-1 overflow-x-auto scrollbar-none">
+            {TABS.map(({ key, label, icon: Icon }) => {
+              const active = activeTab === key || (key === 'dashboard' && activeTab === 'stockDetail');
+              return (
+                <button
+                  key={key}
+                  onClick={() => setActiveTab(key)}
+                  aria-current={active ? 'page' : undefined}
+                  className={`groww-pill-tab shrink-0 flex items-center gap-1.5 ${active ? 'groww-pill-tab-active' : 'groww-pill-tab-inactive'}`}
+                >
+                  <Icon className="w-4 h-4" />
+                  <span>{label}</span>
+                </button>
+              );
+            })}
           </div>
-        </div>
+        </nav>
       </div>
 
-      {/* Main App Layout */}
-      <div className="flex-1 flex flex-col lg:flex-row max-w-[1800px] w-full mx-auto p-6 gap-6">
-        {/* Center Main View */}
-        <main className="flex-1 min-w-0 flex flex-col gap-6">
+      <div className="flex-1 flex flex-col xl:flex-row max-w-[1800px] w-full mx-auto p-4 sm:p-6 gap-6">
+        <main className="flex-1 min-w-0 flex flex-col gap-6" key={activeTab}>
+          <Suspense fallback={<SkeletonRows rows={4} className="h-40" />}>
           {activeTab === 'masterDashboard' && (
-            <ExecutiveMasterDashboard onNavigateTab={handleNavigateTab} onSelectStock={handleSelectStock} />
+            <ExecutiveMasterDashboard onNavigateTab={navigate} onSelectStock={selectStock} news={news.data?.items ?? []} />
           )}
-
-          {activeTab === 'brain' && <CausalBrainHub />}
-
-          {activeTab === 'dashboard' && <GrowwDashboard onSelectStock={handleSelectStock} onNavigateTab={handleNavigateTab} />}
-
-          {activeTab === 'calcHub' && <FinancialCalculatorsHub />}
-
-          {activeTab === 'stockDetail' && (
-            <StockDetailView symbol={selectedStockSymbol} onBack={() => setActiveTab('dashboard')} />
-          )}
-
-          {activeTab === 'causal' && (
-            <CausalGraphFlow activeScenarioId={activeScenarioId} onScenarioChange={setActiveScenarioId} />
-          )}
-
+          {activeTab === 'dashboard' && <GrowwDashboard onSelectStock={selectStock} onNavigateTab={navigate} />}
+          {activeTab === 'stockDetail' && <StockDetailView symbol={selectedSymbol} onBack={() => setActiveTab('dashboard')} />}
+          {activeTab === 'brain' && <CausalBrainHub onSimulate={simulateHeadline} onSelectStock={selectStock} />}
+          {activeTab === 'causal' && <CausalGraphFlow initialQuery={simQuery} onSelectStock={selectStock} />}
           {activeTab === 'ipos' && <IPOsHub />}
-
-          {activeTab === 'news' && <NewsHub />}
-
-          {activeTab === 'commodities' && <CommoditiesExchange />}
-
+          {activeTab === 'news' && (
+            <NewsHub
+              feed={news.data}
+              error={news.error}
+              updatedAt={news.updatedAt}
+              onReload={news.reload}
+              onSelectStock={selectStock}
+              onSimulate={simulateHeadline}
+            />
+          )}
+          {activeTab === 'commodities' && <CommoditiesExchange onSelectSymbol={selectStock} />}
           {activeTab === 'currency' && <CurrencyConverterHub />}
-
-          {activeTab === 'heatmap' && <GlobalHeatmap />}
-
-          {activeTab === 'supply' && <SupplyChainExplorer />}
-
-          {activeTab === 'portfolio' && <PortfolioStressTester />}
-
-          {activeTab === 'chat' && <AIChatAssistant />}
+          {activeTab === 'heatmap' && <GlobalHeatmap onSelectSymbol={selectStock} />}
+          {activeTab === 'supply' && <SupplyChainExplorer onSelectStock={selectStock} />}
+          {activeTab === 'portfolio' && <PortfolioStressTester onSelectStock={selectStock} />}
+          {activeTab === 'calcHub' && <FinancialCalculatorsHub />}
+          {activeTab === 'chat' && <AIChatAssistant onNavigateTab={navigate} onSelectStock={selectStock} />}
+          </Suspense>
         </main>
 
-        {/* Right Sidebar: Bloomberg & Moneycontrol Live Wire Terminal Stream */}
-        <aside className="w-full lg:w-96 groww-card p-5 flex flex-col shrink-0 h-fit rounded-3xl border border-[var(--border-color)] shadow-2xl">
-          {/* Header Bar & Stream Toggle */}
-          <div className="flex items-center justify-between border-b border-[var(--border-color)] pb-3.5 mb-3">
-            <div className="flex items-center space-x-2">
-              <Radio className="w-4 h-4 text-red-500 animate-pulse" />
-              <h3 className="text-xs font-black text-[var(--text-primary)] font-mono uppercase tracking-wider">
-                Bloomberg & Moneycontrol Live
-              </h3>
-            </div>
-            
-            <button
-              onClick={() => setIsAutoStreamActive(!isAutoStreamActive)}
-              className={`px-2.5 py-1 rounded-full text-[10px] font-mono font-bold flex items-center space-x-1 border ${
-                isAutoStreamActive ? 'bg-[#00D09C]/15 text-[#00D09C] border-[#00D09C]/40' : 'bg-slate-800 text-slate-400'
-              }`}
-            >
-              <span className={`w-1.5 h-1.5 rounded-full ${isAutoStreamActive ? 'bg-[#00D09C] pulse-glow' : 'bg-slate-500'}`}></span>
-              <span>{isAutoStreamActive ? 'STREAMING' : 'PAUSED'}</span>
-            </button>
-          </div>
-
-          {/* Source Selector Chips */}
-          <div className="flex items-center space-x-1.5 overflow-x-auto scrollbar-none mb-3 bg-[var(--card-inner)] p-1 rounded-xl border border-[var(--border-color)]">
-            {(['ALL', 'BLOOMBERG', 'MONEYCONTROL'] as const).map((src) => (
-              <button
-                key={src}
-                onClick={() => setNewsSourceFilter(src)}
-                className={`px-2.5 py-1 rounded-lg text-[10px] font-mono font-extrabold whitespace-nowrap transition-all ${
-                  newsSourceFilter === src ? 'bg-[#00D09C] text-[#0A0E1A]' : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
-                }`}
-              >
-                {src}
-              </button>
-            ))}
-          </div>
-
-          {/* Live News Stream List */}
-          <div className="space-y-3.5 overflow-y-auto max-h-[720px] pr-1">
-            {filteredNewsFeed.map((news) => (
-              <div
-                key={news.id}
-                className="p-3.5 rounded-2xl bg-[var(--card-inner)] border border-[var(--border-color)] hover:border-[#00D09C]/40 transition-all text-xs space-y-2 group"
-              >
-                <div className="flex items-center justify-between text-[10px] font-mono">
-                  {getSourceBadge(news.source)}
-                  <span className="text-[var(--text-secondary)]">{news.time}</span>
-                </div>
-
-                <h4 className="font-bold text-[var(--text-primary)] leading-snug font-sans group-hover:text-[#00D09C] transition-colors">
-                  {news.title}
-                </h4>
-
-                {/* Sentiment Pill */}
-                <div className="flex items-center space-x-2">
-                  <span className={`px-2 py-0.5 rounded-full text-[9px] font-mono font-bold flex items-center ${
-                    news.sentimentScore > 0 ? 'bg-[#00D09C]/15 text-[#00D09C]' : 'bg-red-500/15 text-red-400'
-                  }`}>
-                    {news.sentimentScore > 0 ? <TrendingUp className="w-3 h-3 mr-0.5" /> : <TrendingDown className="w-3 h-3 mr-0.5" />}
-                    {news.sentimentLabel} ({news.sentimentScore > 0 ? `+${news.sentimentScore}` : news.sentimentScore})
-                  </span>
-                </div>
-
-                {/* 1st, 2nd, 3rd Order Ripple Sequence */}
-                <div className="space-y-1.5 font-mono text-[11px] bg-[var(--card-bg)] p-2.5 rounded-xl border border-[var(--border-color)]">
-                  <div className="text-amber-400 flex items-start space-x-1.5">
-                    <span className="font-bold text-[10px] uppercase shrink-0">1st Order:</span>
-                    <span className="text-[10px] text-[var(--text-secondary)]">{news.firstOrder}</span>
-                  </div>
-                  <div className="text-purple-400 flex items-start space-x-1.5">
-                    <span className="font-bold text-[10px] uppercase shrink-0">2nd Order:</span>
-                    <span className="text-[10px] text-[var(--text-secondary)]">{news.secondOrder}</span>
-                  </div>
-                  <div className="text-[#00D09C] flex items-start space-x-1.5">
-                    <span className="font-bold text-[10px] uppercase shrink-0">3rd Order:</span>
-                    <span className="text-[10px] text-[var(--text-secondary)]">{news.thirdOrder}</span>
-                  </div>
-                </div>
-
-                <div className="flex flex-wrap gap-1 pt-1">
-                  {news.affectedSectors.map((sec, i) => (
-                    <span key={i} className="text-[9px] font-mono bg-[var(--card-bg)] text-[var(--text-secondary)] px-2 py-0.5 rounded-full border border-[var(--border-color)]">
-                      {sec}
-                    </span>
-                  ))}
+        {showSidebar && (
+          <aside className="w-full xl:w-[380px] shrink-0 xl:sticky xl:top-[120px] xl:self-start groww-card p-4 flex flex-col xl:max-h-[calc(100vh-140px)]">
+            <div className="flex items-center justify-between pb-3 border-b border-[var(--border-color)]">
+              <div className="flex items-center gap-2">
+                <Radio className={`w-4 h-4 ${streamOn ? 'text-[var(--down)] pulse-glow' : 'text-[var(--text-muted)]'}`} />
+                <div>
+                  <h3 className="text-sm font-bold">Live Market Wire</h3>
+                  <p className="text-[10px] text-[var(--text-secondary)]">
+                    {news.updatedAt ? `Updated ${clockTime(news.updatedAt)}` : 'Connecting…'} · auto-refresh 3 min
+                  </p>
                 </div>
               </div>
-            ))}
-          </div>
-        </aside>
+              <button
+                onClick={() => setStreamOn((s) => !s)}
+                className="btn-ghost text-[11px] px-2.5 py-1 flex items-center gap-1"
+                aria-pressed={streamOn}
+              >
+                {streamOn ? <Pause className="w-3 h-3" /> : <Play className="w-3 h-3" />}
+                {streamOn ? 'Pause' : 'Resume'}
+              </button>
+            </div>
+
+            <div className="flex gap-1 overflow-x-auto scrollbar-none py-3">
+              {['ALL', ...sources].map((s) => (
+                <button
+                  key={s}
+                  onClick={() => setSourceFilter(s)}
+                  className={`groww-pill-tab text-[11px] px-2.5 py-1 ${sourceFilter === s ? 'groww-pill-tab-active' : 'groww-pill-tab-inactive'}`}
+                >
+                  {s === 'ALL' ? 'All sources' : s}
+                </button>
+              ))}
+            </div>
+
+            <div className="space-y-2.5 overflow-y-auto pr-1 max-h-[640px] xl:max-h-none">
+              {news.error && !news.data && <ErrorState compact message="News feed unavailable" onRetry={news.reload} />}
+              {!news.data && !news.error && <SkeletonRows rows={5} className="h-24" />}
+              {wire.map((n) => (
+                <NewsCard key={n.id} item={n} compact />
+              ))}
+            </div>
+            <button onClick={() => setActiveTab('news')} className="mt-3 btn-ghost text-xs w-full">
+              Open full News Radar →
+            </button>
+          </aside>
+        )}
       </div>
+
+      <footer className="border-t border-[var(--border-color)] py-5 px-6 text-[11px] text-[var(--text-muted)]">
+        <div className="max-w-[1800px] mx-auto flex flex-col sm:flex-row justify-between gap-2">
+          <span>VITTIYA · Market intelligence for research and education. Not investment advice.</span>
+          <span>Prices via Yahoo Finance (exchange delays apply) · News via publisher RSS feeds</span>
+        </div>
+      </footer>
     </div>
   );
 }

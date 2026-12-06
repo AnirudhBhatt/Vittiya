@@ -22,3 +22,25 @@ dist-ssr
 *.njsproj
 *.sln
 *.sw?
+
+# Python / backend
+__pycache__/
+*.pyc
+backend/.venv/
+.venv/
+
+# Environment and deployment
+.env
+.env.*
+!.env.example
+.vercel
+
+# Local working notes and one-off helper scripts (not part of the app)
+/*.py
+synopsis_dump.txt
+AGENT_HANDOFF_HISTORY_README.md
+AUDIT_AND_IMPROVEMENTS_README.md
+API_README.md
+ALGORITHMS_README.md
+chrome-data/
+.ruff_cache/

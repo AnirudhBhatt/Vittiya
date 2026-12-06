@@ -1,246 +1,240 @@
-import React, { useState, useRef, useEffect } from 'react';
-import { Bot, Send, User, Sparkles, HelpCircle, RefreshCw, ChevronRight, CheckCircle2, Cpu } from 'lucide-react';
-import { classifyUserQuery, synthesizeNeuralResponse } from '../../../services/aiNLMEngine';
+import React, { useEffect, useRef, useState } from 'react';
+import { ArrowRight, Bot, Loader2, RefreshCw, Send, User, Wrench } from 'lucide-react';
+import { api } from '../../../services/api';
+import { useApi } from '../../../hooks/useApi';
+import { usePersistentState } from '../../../hooks/usePersistentState';
 
 interface ChatMessage {
   id: string;
-  sender: 'AI' | 'USER';
-  text: string;
-  timestamp: string;
-  evidenceTags?: string[];
-  suggestedTab?: string;
-  suggestedTabName?: string;
+  role: 'user' | 'assistant';
+  content: string;
+  time: number;
+  tab?: string | null;
+  tabName?: string | null;
+  symbol?: string;
+  tools?: string[];
+  notice?: string;
+  error?: boolean;
 }
 
-interface PromptCategory {
-  category: string;
-  prompts: string[];
+interface Props {
+  onNavigateTab: (tab: string) => void;
+  onSelectStock: (symbol: string) => void;
 }
 
-const FAQ_CATEGORIES: PromptCategory[] = [
-  {
-    category: '🔰 Beginner & App Basics',
-    prompts: [
-      'What is investing and what is it used for?',
-      'How to start investing on the VITTIYA platform?',
-      'How do I search for stocks like Navin Fluorine or Tata Steel?'
-    ]
-  },
-  {
-    category: '📊 Stock Analysis & IPOs',
-    prompts: [
-      'what about NavinFluorine stock is it good to invest now',
-      'Which mainboard IPO has the highest GMP right now?',
-      'What is Tata Steel live price and news sentiment?'
-    ]
-  },
-  {
-    category: '🧠 Advanced AI Causal Engine',
-    prompts: [
-      'How does the 3-tier District-to-Global Causal Brain work?',
-      'How to calculate SIP compounding and USD conversion GST fees?',
-      'What is the difference between short-term swing and long-term buy?'
-    ]
-  }
+const SUGGESTIONS = [
+  'What is Tata Steel trading at and what is the news sentiment?',
+  'Is Navin Fluorine stock good to invest in now?',
+  'What happens to Indian stocks if crude spikes to $110?',
+  'Which IPOs are open right now and what is their GMP?',
+  'SIP of ₹5,000 for 15 years at 12% — what will it grow to?',
+  'Summarise today’s most important market news'
 ];
 
-export const AIChatAssistant: React.FC = () => {
-  const [messages, setMessages] = useState<ChatMessage[]>([
-    {
-      id: 'welcome-msg',
-      sender: 'AI',
-      text: "Hello! I am **VITTIYA Enterprise Neural AI** — powered by an NLM/LLM Intent Classifier & Semantic Vector Engine.\n\nI can answer any question about **stock analysis (e.g. Navin Fluorine, Tata Steel, Reliance)**, **financial concepts (what is investing, compounding, P/E ratios)**, **IPO GMP ratings**, or **how to navigate this platform**.\n\nHow can I assist your financial journey today?",
-      timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
-      evidenceTags: ['Client-Side NLM Model', 'Vector Embeddings', 'Causal Brain OS']
+const TOOL_LABELS: Record<string, string> = {
+  get_quote: 'Live quote',
+  get_stock_stats: 'Stock stats',
+  search_symbol: 'Symbol search',
+  get_news: 'News analyser',
+  run_causal_simulation: 'Causal engine',
+  get_ipos: 'IPO feed',
+  calculate: 'Calculator'
+};
+
+const WELCOME: ChatMessage = {
+  id: 'welcome',
+  role: 'assistant',
+  content:
+    'Hi! I answer with **live data**: quotes for NSE/BSE and global markets, analysed news, IPOs, macro "what-if" scenarios through the causal engine, and SIP/EMI maths.\n\nAsk about any stock, index or event.',
+  time: Date.now()
+};
+
+/** Minimal, safe markdown: paragraphs, bullet lists, **bold**, `code`. */
+function renderInline(text: string, key: string) {
+  const parts = text.split(/(\*\*[^*]+\*\*|`[^`]+`)/g);
+  return parts.map((p, i) => {
+    if (p.startsWith('**') && p.endsWith('**')) return <strong key={`${key}-${i}`}>{p.slice(2, -2)}</strong>;
+    if (p.startsWith('`') && p.endsWith('`')) return <code key={`${key}-${i}`}>{p.slice(1, -1)}</code>;
+    return <React.Fragment key={`${key}-${i}`}>{p}</React.Fragment>;
+  });
+}
+
+function Markdown({ text }: { text: string }) {
+  const blocks: React.ReactNode[] = [];
+  let list: string[] = [];
+  const flush = (k: number) => {
+    if (list.length) {
+      blocks.push(
+        <ul key={`ul-${k}`}>
+          {list.map((li, i) => (
+            <li key={i}>{renderInline(li, `li-${k}-${i}`)}</li>
+          ))}
+        </ul>
+      );
+      list = [];
     }
-  ]);
-
-  const [inputQuery, setInputQuery] = useState('');
-  const [isTyping, setIsTyping] = useState(false);
-  const chatEndRef = useRef<HTMLDivElement>(null);
-
-  const scrollToBottom = () => {
-    chatEndRef.current?.scrollIntoView({ behavior: 'smooth' });
   };
+  text.split('\n').forEach((line, idx) => {
+    const m = line.match(/^\s*(?:[-*•]|\d+\.)\s+(.*)$/);
+    if (m) {
+      list.push(m[1]);
+      return;
+    }
+    flush(idx);
+    if (line.trim()) {
+      const heading = line.replace(/^#+\s*/, '');
+      blocks.push(<p key={`p-${idx}`}>{renderInline(heading, `p-${idx}`)}</p>);
+    }
+  });
+  flush(9999);
+  return <div className="prose-chat">{blocks}</div>;
+}
+
+export const AIChatAssistant: React.FC<Props> = ({ onNavigateTab, onSelectStock }) => {
+  const [messages, setMessages] = usePersistentState<ChatMessage[]>('vittiya_chat', [WELCOME]);
+  const [input, setInput] = useState('');
+  const [busy, setBusy] = useState(false);
+  const endRef = useRef<HTMLDivElement>(null);
+  const health = useApi(() => api.health(), []);
 
   useEffect(() => {
-    scrollToBottom();
-  }, [messages, isTyping]);
+    endRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' });
+  }, [messages, busy]);
 
-  const handleSend = () => {
-    if (!inputQuery.trim()) return;
+  const send = async (text: string) => {
+    const q = text.trim();
+    if (!q || busy) return;
+    const userMsg: ChatMessage = { id: `u-${Date.now()}`, role: 'user', content: q, time: Date.now() };
+    const next = [...messages, userMsg];
+    setMessages(next);
+    setInput('');
+    setBusy(true);
+    try {
+      const history = next
+        .filter((m) => m.id !== 'welcome' && !m.error)
+        .slice(-12)
+        .map((m) => ({ role: m.role, content: m.content }));
+      const res = await api.chat(history);
+      setMessages((prev) => [
+        ...prev,
+        {
+          id: `a-${Date.now()}`,
+          role: 'assistant',
+          content: res.reply,
+          time: Date.now(),
+          tab: res.tab,
+          tabName: res.tabName,
+          symbol: res.symbol,
+          tools: res.tools_used,
+          notice: res.notice
+        }
+      ]);
+    } catch (e) {
+      setMessages((prev) => [
+        ...prev,
+        { id: `e-${Date.now()}`, role: 'assistant', content: `Sorry, I couldn't reach the assistant: ${(e as Error).message}`, time: Date.now(), error: true }
+      ]);
+    } finally {
+      setBusy(false);
+    }
+  };
 
-    const userText = inputQuery;
-    const userMsg: ChatMessage = {
-      id: `user-${Date.now()}`,
-      sender: 'USER',
-      text: userText,
-      timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
-    };
-
-    setMessages((prev) => [...prev, userMsg]);
-    setInputQuery('');
-    setIsTyping(true);
-
-    setTimeout(() => {
-      // 1. Run Neural Inference Pipeline via aiNLMEngine
-      const classification = classifyUserQuery(userText);
-      const response = synthesizeNeuralResponse(classification, userText);
-
-      const aiMsg: ChatMessage = {
-        id: `ai-${Date.now()}`,
-        sender: 'AI',
-        text: response.text,
-        timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
-        evidenceTags: response.tags,
-        suggestedTab: response.tab,
-        suggestedTabName: response.tabName
-      };
-
-      setMessages((prev) => [...prev, aiMsg]);
-      setIsTyping(false);
-    }, 500);
+  const openTab = (m: ChatMessage) => {
+    if (m.tab === 'stockDetail' && m.symbol) onSelectStock(m.symbol);
+    else if (m.tab) onNavigateTab(m.tab);
   };
 
   return (
-    <div className="flex flex-col h-[750px] groww-card overflow-hidden rounded-3xl border border-[var(--border-color)] shadow-2xl">
-      {/* 1. Header Bar */}
-      <div className="p-5 border-b border-[var(--border-color)] bg-[var(--card-inner)] flex items-center justify-between">
-        <div className="flex items-center space-x-3">
-          <div className="w-10 h-10 rounded-2xl bg-gradient-to-br from-[#00D09C] to-purple-600 flex items-center justify-center shadow-lg">
-            <Bot className="w-5 h-5 text-[#0A0E1A]" />
+    <div className="flex flex-col h-[calc(100vh-190px)] min-h-[560px] groww-card overflow-hidden">
+      <div className="px-5 py-4 border-b border-[var(--border-color)] flex items-center justify-between gap-3">
+        <div className="flex items-center gap-3 min-w-0">
+          <div className="w-10 h-10 rounded-2xl bg-gradient-to-br from-[var(--brand)] to-indigo-600 flex items-center justify-center shrink-0">
+            <Bot className="w-5 h-5 text-white" />
           </div>
-          <div>
-            <div className="flex items-center space-x-2">
-              <h2 className="font-extrabold text-base text-[var(--text-primary)] font-sans">
-                AI Causal Chat & Financial Evidence Assistant
-              </h2>
-              <span className="w-2 h-2 rounded-full bg-[#00D09C] pulse-glow"></span>
-            </div>
-            <p className="text-[11px] text-[var(--text-secondary)] font-mono flex items-center space-x-1.5">
-              <Cpu className="w-3.5 h-3.5 text-[#00D09C]" />
-              <span>Trained NLM Vector Model • Intent Classifier & Entity Extractor Active</span>
+          <div className="min-w-0">
+            <h2 className="font-bold text-base">VITTIYA Assistant</h2>
+            <p className="text-[11px] text-[var(--text-secondary)] truncate">
+              {health.data?.llm ? `Language model with live market tools` : 'Live-data tools mode'} · not investment advice
             </p>
           </div>
         </div>
-
-        <button
-          onClick={() => setMessages([messages[0]])}
-          title="Reset Chat Session"
-          className="p-2.5 rounded-xl bg-[var(--card-bg)] border border-[var(--border-color)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:border-[#00D09C]"
-        >
-          <RefreshCw className="w-4 h-4" />
+        <button onClick={() => setMessages([{ ...WELCOME, time: Date.now() }])} className="btn-ghost text-xs flex items-center gap-1.5" aria-label="New chat">
+          <RefreshCw className="w-3.5 h-3.5" /> New chat
         </button>
       </div>
 
-      {/* 2. Messages List Area */}
-      <div className="flex-1 p-6 overflow-y-auto space-y-4 bg-[var(--bg-primary)]">
-        {messages.map((msg) => (
-          <div
-            key={msg.id}
-            className={`flex items-start space-x-3 max-w-3xl ${
-              msg.sender === 'USER' ? 'ml-auto flex-row-reverse space-x-reverse' : ''
-            }`}
-          >
-            {/* Avatar */}
+      <div className="flex-1 overflow-y-auto p-4 sm:p-6 space-y-4" aria-live="polite">
+        {messages.map((m) => (
+          <div key={m.id} className={`flex items-start gap-3 max-w-3xl fade-up ${m.role === 'user' ? 'ml-auto flex-row-reverse' : ''}`}>
             <div
-              className={`w-9 h-9 rounded-2xl flex items-center justify-center shrink-0 shadow-md ${
-                msg.sender === 'AI'
-                  ? 'bg-gradient-to-tr from-[#00D09C] to-emerald-600 text-[#0A0E1A]'
-                  : 'bg-indigo-600 text-white font-bold text-xs'
+              className={`w-8 h-8 rounded-xl flex items-center justify-center shrink-0 ${
+                m.role === 'assistant' ? 'bg-[var(--brand-soft)] text-brand' : 'bg-indigo-600 text-white'
               }`}
             >
-              {msg.sender === 'AI' ? <Bot className="w-5 h-5" /> : <User className="w-4 h-4" />}
+              {m.role === 'assistant' ? <Bot className="w-4 h-4" /> : <User className="w-4 h-4" />}
             </div>
-
-            {/* Message Bubble */}
             <div
-              className={`p-4 rounded-3xl text-xs leading-relaxed space-y-2 border transition-all ${
-                msg.sender === 'USER'
-                  ? 'bg-[#00D09C] text-[#0A0E1A] font-bold border-[#00D09C] rounded-tr-none'
-                  : 'bg-[var(--card-inner)] text-[var(--text-primary)] border-[var(--border-color)] rounded-tl-none font-mono'
+              className={`px-4 py-3 rounded-2xl text-sm leading-relaxed space-y-2 ${
+                m.role === 'user'
+                  ? 'bg-[var(--brand)] text-[#04110D] font-medium rounded-tr-sm'
+                  : `card-inner rounded-tl-sm ${m.error ? 'border-[var(--down)]' : ''}`
               }`}
             >
-              <div className="whitespace-pre-line font-sans leading-relaxed">{msg.text}</div>
-
-              {/* Evidence Tags & Navigation Badges */}
-              {msg.evidenceTags && msg.evidenceTags.length > 0 && (
+              {m.role === 'user' ? <p>{m.content}</p> : <Markdown text={m.content} />}
+              {m.notice && <p className="text-[11px] text-[var(--warn)]">{m.notice}</p>}
+              {(m.tools?.length || m.tab) && (
                 <div className="flex flex-wrap items-center gap-1.5 pt-2 border-t border-[var(--border-color)]">
-                  {msg.evidenceTags.map((tag, i) => (
-                    <span
-                      key={i}
-                      className="text-[9px] font-mono px-2.5 py-0.5 rounded-full bg-[var(--card-bg)] text-[#00D09C] border border-[#00D09C]/40 font-bold flex items-center space-x-1"
-                    >
-                      <CheckCircle2 className="w-3 h-3 text-[#00D09C] mr-0.5" />
-                      <span>{tag}</span>
-                    </span>
+                  {Array.from(new Set(m.tools ?? [])).map((t) => (
+                    <span key={t} className="chip"><Wrench className="w-3 h-3" />{TOOL_LABELS[t] ?? t}</span>
                   ))}
+                  {m.tab && m.tabName && (
+                    <button
+                      onClick={() => openTab(m)}
+                      className="ml-auto text-xs font-semibold text-brand flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[var(--brand-soft)] hover:bg-[var(--brand)] hover:text-[#04110D] transition-colors"
+                    >
+                      Open {m.tab === 'stockDetail' && m.symbol ? m.symbol : m.tabName} <ArrowRight className="w-3.5 h-3.5" />
+                    </button>
+                  )}
                 </div>
               )}
-
-              <div
-                className={`text-[9px] font-mono text-right ${
-                  msg.sender === 'USER' ? 'text-[#0A0E1A]/70' : 'text-[var(--text-secondary)]'
-                }`}
-              >
-                {msg.timestamp}
-              </div>
             </div>
           </div>
         ))}
-
-        {/* Typing Indicator */}
-        {isTyping && (
-          <div className="flex items-center space-x-2 text-xs font-mono text-[#00D09C] bg-[var(--card-inner)] p-3 rounded-2xl border border-[var(--border-color)] w-fit">
-            <Sparkles className="w-4 h-4 animate-spin text-[#00D09C]" />
-            <span>Neural NLM Model is running inference on user input...</span>
+        {busy && (
+          <div className="flex items-center gap-2 text-xs text-[var(--text-secondary)] card-inner px-3 py-2 w-fit">
+            <Loader2 className="w-4 h-4 animate-spin text-brand" /> Fetching live data…
           </div>
         )}
-
-        <div ref={chatEndRef} />
+        <div ref={endRef} />
       </div>
 
-      {/* 3. Categorized Frequently Asked Question Chips */}
-      <div className="px-6 py-3 bg-[var(--card-inner)] border-t border-[var(--border-color)] space-y-2">
-        <div className="text-[10px] font-mono uppercase font-bold text-[var(--text-secondary)] flex items-center space-x-1">
-          <HelpCircle className="w-3.5 h-3.5 text-[#00D09C]" />
-          <span>Frequently Asked Enterprise Questions & Stock Analysis:</span>
-        </div>
-
-        <div className="flex items-center space-x-2 overflow-x-auto scrollbar-none py-1">
-          {FAQ_CATEGORIES.flatMap((cat) => cat.prompts).map((prompt, idx) => (
-            <button
-              key={idx}
-              onClick={() => {
-                setInputQuery(prompt);
-              }}
-              className="px-3 py-1.5 rounded-full bg-[var(--card-bg)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:border-[#00D09C] border border-[var(--border-color)] text-[10px] font-mono whitespace-nowrap transition-all flex items-center space-x-1"
-            >
-              <span>{prompt}</span>
-              <ChevronRight className="w-3 h-3 text-[#00D09C]" />
-            </button>
-          ))}
-        </div>
+      <div className="px-4 sm:px-6 py-2 border-t border-[var(--border-color)] flex gap-2 overflow-x-auto scrollbar-none">
+        {SUGGESTIONS.map((s) => (
+          <button key={s} onClick={() => send(s)} disabled={busy} className="chip hover:text-[var(--text-primary)] hover:border-[var(--brand)] py-1.5 px-3 text-[11px] disabled:opacity-50">
+            {s}
+          </button>
+        ))}
       </div>
 
-      {/* 4. Input Box */}
-      <div className="p-4 bg-[var(--card-inner)] border-t border-[var(--border-color)] flex items-center space-x-3">
+      <form
+        className="p-3 sm:p-4 border-t border-[var(--border-color)] flex items-center gap-2"
+        onSubmit={(e) => {
+          e.preventDefault();
+          send(input);
+        }}
+      >
         <input
-          type="text"
-          value={inputQuery}
-          onChange={(e) => setInputQuery(e.target.value)}
-          onKeyDown={(e) => e.key === 'Enter' && handleSend()}
-          placeholder="Ask enterprise NLM: 'what is investing and what is it used for', 'what about NavinFluorine stock is it good to invest now'..."
-          className="flex-1 bg-[var(--card-bg)] border border-[var(--border-color)] rounded-2xl px-5 py-3 text-xs font-mono text-[var(--text-primary)] placeholder-slate-400 focus:outline-none focus:border-[#00D09C] transition-all"
+          value={input}
+          onChange={(e) => setInput(e.target.value)}
+          placeholder="Ask about a stock, index, IPO or a what-if scenario…"
+          className="input flex-1"
+          aria-label="Message"
+          maxLength={1000}
         />
-        <button
-          onClick={handleSend}
-          disabled={!inputQuery.trim()}
-          className="p-3 rounded-2xl bg-[#00D09C] text-[#0A0E1A] hover:bg-[#00D09C]/90 disabled:opacity-50 transition-all shadow-lg shrink-0"
-        >
-          <Send className="w-4 h-4 font-bold" />
+        <button type="submit" disabled={!input.trim() || busy} className="groww-btn-primary p-3" aria-label="Send">
+          <Send className="w-4 h-4" />
         </button>
-      </div>
+      </form>
     </div>
   );
 };

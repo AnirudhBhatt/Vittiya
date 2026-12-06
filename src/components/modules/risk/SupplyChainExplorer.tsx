@@ -1,125 +1,243 @@
 import React, { useState } from 'react';
-import { COMPANY_DEPENDENCIES, type CompanyDependency } from '../../../data/mockData';
-import { Network, Building2, Layers } from 'lucide-react';
+import { Building2, Layers, LineChart, Network, Truck } from 'lucide-react';
+import { api } from '../../../services/api';
+import { useApi } from '../../../hooks/useApi';
+import { formatNumber, formatPrice } from '../../../lib/format';
+import { Change, SectionHeader, Skeleton } from '../../ui';
 
-export const SupplyChainExplorer: React.FC = () => {
-  const [selectedCompany, setSelectedCompany] = useState<CompanyDependency>(COMPANY_DEPENDENCIES[0]);
+interface Props {
+  onSelectStock: (symbol: string) => void;
+}
+
+interface Input {
+  name: string;
+  /** Yahoo symbol of the traded proxy, when one exists. */
+  proxy?: string;
+  weight: 'HIGH' | 'MEDIUM' | 'LOW';
+  /** Effect on margins when the input price rises. */
+  onRise: 'HURTS' | 'HELPS';
+}
+
+interface Company {
+  ticker: string;
+  name: string;
+  sector: string;
+  model: string;
+  inputs: Input[];
+  suppliers: string[];
+  customers: string[];
+  revenueMix: Record<string, number>;
+  risks: string[];
+}
+
+const COMPANIES: Company[] = [
+  {
+    ticker: 'MARUTI', name: 'Maruti Suzuki India', sector: 'Passenger vehicles',
+    model: 'India’s largest car maker; buys steel, aluminium and electronics, sells mostly to domestic retail buyers financed by bank and NBFC loans.',
+    inputs: [
+      { name: 'Steel (iron ore proxy)', proxy: 'TIO=F', weight: 'HIGH', onRise: 'HURTS' },
+      { name: 'Aluminium', proxy: 'ALI=F', weight: 'MEDIUM', onRise: 'HURTS' },
+      { name: 'Japanese yen (royalty, parts)', proxy: 'JPYINR=X', weight: 'MEDIUM', onRise: 'HURTS' }
+    ],
+    suppliers: ['Motherson', 'Bosch', 'Sona BLW', 'Exide'], customers: ['Retail buyers', 'Fleet operators', 'Export markets'],
+    revenueMix: { India: 85, Exports: 15 }, risks: ['Semiconductor availability', 'Interest rates on auto loans', 'Rural demand']
+  },
+  {
+    ticker: 'TATASTEEL', name: 'Tata Steel', sector: 'Metals',
+    model: 'Integrated steelmaker in India and Europe; profits depend on the spread between steel prices and coking coal plus iron ore costs.',
+    inputs: [
+      { name: 'Iron ore', proxy: 'TIO=F', weight: 'HIGH', onRise: 'HURTS' },
+      { name: 'Coking coal (imported)', weight: 'HIGH', onRise: 'HURTS' },
+      { name: 'Natural gas (Europe)', proxy: 'NG=F', weight: 'MEDIUM', onRise: 'HURTS' }
+    ],
+    suppliers: ['Captive mines', 'Australian coal exporters', 'Indian Railways'], customers: ['Autos', 'Construction', 'Capital goods'],
+    revenueMix: { India: 65, Europe: 30, Other: 5 }, risks: ['China steel exports', 'European energy costs', 'Safeguard duties']
+  },
+  {
+    ticker: 'RELIANCE', name: 'Reliance Industries', sector: 'Energy & conglomerate',
+    model: 'Refines imported crude into fuels and petrochemicals, plus Jio telecom and retail. Refining margins, not crude itself, drive the O2C segment.',
+    inputs: [
+      { name: 'Brent crude', proxy: 'BZ=F', weight: 'HIGH', onRise: 'HURTS' },
+      { name: 'US dollar', proxy: 'INR=X', weight: 'MEDIUM', onRise: 'HELPS' },
+      { name: 'Natural gas', proxy: 'NG=F', weight: 'LOW', onRise: 'HELPS' }
+    ],
+    suppliers: ['Gulf and Russian crude', 'US ethane'], customers: ['Fuel retailers', 'Polymer users', 'Jio subscribers', 'Retail shoppers'],
+    revenueMix: { O2C: 55, Retail: 25, Digital: 15, Other: 5 }, risks: ['Refining cracks', 'Telecom tariffs', 'Windfall taxes']
+  },
+  {
+    ticker: 'ASIANPAINT', name: 'Asian Paints', sector: 'Consumer / chemicals',
+    model: 'Decorative paints leader; around half of raw materials are crude-linked (monomers, solvents, titanium dioxide).',
+    inputs: [
+      { name: 'Brent crude (derivatives)', proxy: 'BZ=F', weight: 'HIGH', onRise: 'HURTS' },
+      { name: 'US dollar (imports)', proxy: 'INR=X', weight: 'MEDIUM', onRise: 'HURTS' }
+    ],
+    suppliers: ['Petrochemical makers', 'TiO2 importers'], customers: ['Households', 'Dealers', 'Projects'],
+    revenueMix: { India: 88, International: 12 }, risks: ['Crude spikes', 'New competition', 'Housing cycle']
+  },
+  {
+    ticker: 'INDIGO', name: 'InterGlobe Aviation (IndiGo)', sector: 'Aviation',
+    model: 'Largest Indian airline; jet fuel is the biggest cost and aircraft leases are dollar-denominated.',
+    inputs: [
+      { name: 'Brent crude (jet fuel)', proxy: 'BZ=F', weight: 'HIGH', onRise: 'HURTS' },
+      { name: 'US dollar (leases)', proxy: 'INR=X', weight: 'HIGH', onRise: 'HURTS' }
+    ],
+    suppliers: ['Airbus', 'Pratt & Whitney', 'Oil marketing companies'], customers: ['Domestic travellers', 'International routes'],
+    revenueMix: { Domestic: 72, International: 28 }, risks: ['Engine groundings', 'Fuel price', 'Fare caps']
+  },
+  {
+    ticker: 'TCS', name: 'Tata Consultancy Services', sector: 'IT services',
+    model: 'Exports software services, mostly billed in dollars, euros and pounds; costs are largely in rupees.',
+    inputs: [
+      { name: 'US dollar', proxy: 'INR=X', weight: 'HIGH', onRise: 'HELPS' },
+      { name: 'British pound', proxy: 'GBPINR=X', weight: 'MEDIUM', onRise: 'HELPS' },
+      { name: 'Euro', proxy: 'EURINR=X', weight: 'MEDIUM', onRise: 'HELPS' }
+    ],
+    suppliers: ['Talent pool', 'Cloud partners'], customers: ['US banks and retailers', 'UK and European enterprises'],
+    revenueMix: { 'North America': 50, UK: 16, Europe: 15, Other: 19 }, risks: ['US tech budgets', 'Visa rules', 'Wage inflation']
+  },
+  {
+    ticker: 'HINDALCO', name: 'Hindalco Industries', sector: 'Metals',
+    model: 'Aluminium and copper producer in India plus Novelis rolled products globally; earns more when LME prices rise.',
+    inputs: [
+      { name: 'Aluminium (LME)', proxy: 'ALI=F', weight: 'HIGH', onRise: 'HELPS' },
+      { name: 'Copper', proxy: 'HG=F', weight: 'MEDIUM', onRise: 'HELPS' },
+      { name: 'Coal and power', weight: 'MEDIUM', onRise: 'HURTS' }
+    ],
+    suppliers: ['Captive bauxite and coal', 'Imported copper concentrate'], customers: ['Beverage cans', 'Autos', 'Power'],
+    revenueMix: { Novelis: 60, 'India aluminium': 22, Copper: 18 }, risks: ['LME prices', 'Global can demand', 'Energy costs']
+  },
+  {
+    ticker: 'HINDUNILVR', name: 'Hindustan Unilever', sector: 'FMCG',
+    model: 'Household and personal care leader; palm oil, crude-linked packaging and tea are key inputs.',
+    inputs: [
+      { name: 'Palm oil (soybean oil proxy)', proxy: 'ZL=F', weight: 'HIGH', onRise: 'HURTS' },
+      { name: 'Brent crude (packaging, LAB)', proxy: 'BZ=F', weight: 'MEDIUM', onRise: 'HURTS' }
+    ],
+    suppliers: ['Indonesian and Malaysian palm', 'Packaging makers'], customers: ['Kirana stores', 'Modern trade', 'E-commerce'],
+    revenueMix: { India: 100 }, risks: ['Rural demand', 'Commodity inflation', 'Price cuts by rivals']
+  }
+];
+
+export const SupplyChainExplorer: React.FC<Props> = ({ onSelectStock }) => {
+  const [ticker, setTicker] = useState(COMPANIES[0].ticker);
+  const company = COMPANIES.find((c) => c.ticker === ticker)!;
+  const proxies = company.inputs.map((i) => i.proxy).filter(Boolean) as string[];
+  const live = useApi(() => api.quotes([company.ticker, ...proxies]), [ticker], 60000);
+  const own = live.data?.quotes[company.ticker];
 
   return (
-    <div className="flex flex-col h-full groww-card overflow-hidden">
-      {/* Header */}
-      <div className="p-5 border-b border-slate-800 bg-[#121827]/90 flex items-center justify-between">
-        <div className="flex items-center space-x-2">
-          <Network className="w-5 h-5 text-[#00D09C]" />
-          <h2 className="text-sm font-bold text-white font-sans uppercase tracking-wider">Supply Chain & Company Matrix</h2>
-        </div>
-        <span className="text-xs font-mono font-bold px-3 py-1 rounded-full bg-[#00D09C]/15 text-[#00D09C] border border-[#00D09C]/30">
-          Knowledge Graph Inspector
-        </span>
+    <div className="space-y-5 fade-up">
+      <div className="groww-card p-5 sm:p-6">
+        <SectionHeader
+          icon={<Network className="w-5 h-5" />}
+          title="Supply Chain Explorer"
+          subtitle="How major Indian companies depend on commodities, currencies, suppliers and customers, with live prices for each input"
+        />
       </div>
 
-      <div className="grid grid-cols-1 lg:grid-cols-3 flex-1 p-6 gap-6 overflow-y-auto">
-        {/* Company Selector Sidebar */}
-        <div className="space-y-2.5">
-          <label className="text-xs text-slate-400 font-mono uppercase font-bold tracking-wider block mb-1">Select Company Node</label>
-          {COMPANY_DEPENDENCIES.map((comp: CompanyDependency) => (
+      <div className="grid lg:grid-cols-4 gap-5">
+        <div className="space-y-2 lg:max-h-[640px] lg:overflow-y-auto">
+          {COMPANIES.map((c) => (
             <button
-              key={comp.ticker}
-              onClick={() => setSelectedCompany(comp)}
-              className={`w-full p-4 rounded-2xl border text-left transition-all ${
-                selectedCompany.ticker === comp.ticker
-                  ? 'bg-[#00D09C]/15 border-[#00D09C] text-white shadow-lg shadow-[#00D09C]/10'
-                  : 'bg-[#121827] border-slate-800 text-slate-400 hover:border-slate-700 hover:text-slate-200'
-              }`}
+              key={c.ticker}
+              onClick={() => setTicker(c.ticker)}
+              className={`w-full groww-card p-3.5 text-left transition-colors ${c.ticker === ticker ? 'border-[var(--brand)] bg-[var(--brand-soft)]' : 'hover:border-[var(--border-strong)]'}`}
             >
-              <div className="flex items-center justify-between">
-                <span className="font-bold text-sm text-white">{comp.name}</span>
-                <span className="text-[10px] font-mono px-2 py-0.5 rounded-full bg-slate-800 text-slate-300 font-bold">{comp.ticker}</span>
+              <div className="flex items-center justify-between gap-2">
+                <span className="font-semibold text-sm truncate">{c.name}</span>
+                <span className="chip">{c.ticker}</span>
               </div>
-              <div className="flex items-center justify-between mt-1.5 text-xs text-slate-400 font-mono">
-                <span>{comp.sector}</span>
-                <span>Cap: {comp.marketCap}</span>
-              </div>
+              <div className="text-[11px] text-[var(--text-secondary)] mt-0.5">{c.sector}</div>
             </button>
           ))}
         </div>
 
-        {/* Selected Company Details */}
-        <div className="lg:col-span-2 space-y-4">
-          {/* AI Summary Card */}
-          <div className="p-5 rounded-2xl bg-[#1A2234]/80 border border-slate-800">
-            <div className="flex items-center justify-between mb-2">
-              <h3 className="font-bold text-base text-white flex items-center space-x-2">
-                <Building2 className="w-5 h-5 text-[#00D09C]" />
-                <span>{selectedCompany.name} ({selectedCompany.ticker})</span>
-              </h3>
-              <span className="text-xs px-2.5 py-0.5 rounded-full bg-[#00D09C]/20 text-[#00D09C] font-mono font-bold">
-                Graph Node Active
-              </span>
-            </div>
-            <p className="text-xs text-slate-300 leading-relaxed">{selectedCompany.aiBusinessSummary}</p>
-          </div>
-
-          {/* Commodity Exposure Grid */}
-          <div className="p-5 rounded-2xl bg-[#1A2234]/80 border border-slate-800 space-y-3.5">
-            <h4 className="text-xs font-mono uppercase font-bold tracking-wider text-slate-400 flex items-center space-x-2">
-              <Layers className="w-4 h-4 text-amber-400" />
-              <span>Upstream Commodity Sensitivities</span>
-            </h4>
-
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
-              {selectedCompany.commodityExposure.map((exp, idx) => (
-                <div key={idx} className="p-3.5 rounded-xl bg-[#0A0E1A] border border-slate-800">
-                  <div className="flex justify-between items-center text-xs font-bold text-white mb-1">
-                    <span>{exp.name}</span>
-                    <span className={`text-[10px] px-2 py-0.5 rounded-full font-mono font-bold ${
-                      exp.impact === 'HIGH' ? 'bg-red-500/20 text-red-400' : 'bg-yellow-500/20 text-yellow-400'
-                    }`}>
-                      {exp.impact}
-                    </span>
-                  </div>
-                  <div className="text-[11px] font-mono text-slate-400 flex justify-between mt-2">
-                    <span>Margin Direction:</span>
-                    <span className={exp.direction === 'POSITIVE' ? 'text-[#00D09C] font-bold' : 'text-red-400 font-bold'}>
-                      {exp.direction}
-                    </span>
-                  </div>
-                </div>
-              ))}
-            </div>
-          </div>
-
-          {/* Suppliers & Revenue Split */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            <div className="p-5 rounded-2xl bg-[#1A2234]/80 border border-slate-800">
-              <h4 className="text-xs font-mono uppercase font-bold tracking-wider text-slate-400 mb-2.5">Key Upstream Suppliers</h4>
-              <ul className="space-y-2 text-xs text-slate-300">
-                {selectedCompany.keySuppliers.map((sup, i) => (
-                  <li key={i} className="flex items-center space-x-2">
-                    <span className="w-2 h-2 rounded-full bg-[#00D09C]"></span>
-                    <span>{sup}</span>
-                  </li>
-                ))}
-              </ul>
-            </div>
-
-            <div className="p-5 rounded-2xl bg-[#1A2234]/80 border border-slate-800">
-              <h4 className="text-xs font-mono uppercase font-bold tracking-wider text-slate-400 mb-2.5">Geographic Revenue Split</h4>
-              <div className="space-y-2.5">
-                {Object.entries(selectedCompany.revenueByRegion).map(([region, pct], i: number) => (
-                  <div key={i} className="text-xs">
-                    <div className="flex justify-between text-slate-300 font-mono text-[11px] mb-1">
-                      <span>{region}</span>
-                      <span className="font-bold text-white">{String(pct)}%</span>
-                    </div>
-                    <div className="w-full bg-[#0A0E1A] h-2 rounded-full overflow-hidden">
-                      <div className="bg-[#00D09C] h-full rounded-full" style={{ width: `${pct}%` }}></div>
-                    </div>
-                  </div>
-                ))}
+        <div className="lg:col-span-3 space-y-5 fade-up" key={ticker}>
+          <div className="groww-card p-5 space-y-3">
+            <div className="flex flex-wrap items-start justify-between gap-3">
+              <div>
+                <h3 className="font-bold text-lg flex items-center gap-2"><Building2 className="w-5 h-5 text-brand" /> {company.name}</h3>
+                <p className="text-xs text-[var(--text-secondary)] mt-1 max-w-2xl leading-relaxed">{company.model}</p>
+              </div>
+              <div className="text-right">
+                {own ? (
+                  <>
+                    <div className="text-xl font-mono font-bold tabular-nums">{formatPrice(own.price, 'INR')}</div>
+                    <Change value={own.change_pct} text={own.change_pct_str} className="text-sm" />
+                  </>
+                ) : (
+                  <Skeleton className="h-10 w-28" />
+                )}
+                <button onClick={() => onSelectStock(company.ticker)} className="btn-ghost text-xs mt-2 flex items-center gap-1 ml-auto">
+                  <LineChart className="w-3.5 h-3.5" /> Stock details
+                </button>
               </div>
             </div>
           </div>
+
+          <div className="groww-card p-5 space-y-3">
+            <h4 className="text-xs font-bold uppercase tracking-wider text-[var(--text-secondary)] flex items-center gap-1.5">
+              <Layers className="w-4 h-4 text-[var(--warn)]" /> Input sensitivities (live)
+            </h4>
+            <div className="grid sm:grid-cols-3 gap-3">
+              {company.inputs.map((inp) => {
+                const q = inp.proxy ? live.data?.quotes[inp.proxy] : undefined;
+                // A rising input that hurts margins is bad news; one that helps is good news.
+                const good = q ? (inp.onRise === 'HELPS') === (q.change_pct >= 0) : undefined;
+                return (
+                  <div key={inp.name} className="card-inner p-3.5 space-y-2">
+                    <div className="flex items-start justify-between gap-2">
+                      <span className="text-sm font-semibold leading-snug">{inp.name}</span>
+                      <span className={`chip ${inp.weight === 'HIGH' ? 'text-down' : ''}`}>{inp.weight}</span>
+                    </div>
+                    <div className="text-[11px] text-[var(--text-secondary)]">
+                      A rise {inp.onRise === 'HURTS' ? 'squeezes' : 'lifts'} margins
+                    </div>
+                    {inp.proxy ? (
+                      q ? (
+                        <div className="flex items-center justify-between text-xs font-mono">
+                          <span>{formatNumber(q.price, q.price < 10 ? 4 : 2, 'en-US')}</span>
+                          <Change value={q.change_pct} text={q.change_pct_str} icon={false} />
+                        </div>
+                      ) : (
+                        <Skeleton className="h-4 w-full" />
+                      )
+                    ) : (
+                      <div className="text-[11px] text-[var(--text-muted)]">No exchange-traded proxy</div>
+                    )}
+                    {good !== undefined && (
+                      <div className={`text-[11px] font-semibold ${good ? 'text-up' : 'text-down'}`}>
+                        Today: {good ? 'tailwind' : 'headwind'}
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+
+          <div className="grid sm:grid-cols-3 gap-5">
+            <div className="groww-card p-5 space-y-2">
+              <h4 className="text-xs font-bold uppercase tracking-wider text-[var(--text-secondary)] flex items-center gap-1.5"><Truck className="w-4 h-4" /> Key suppliers</h4>
+              <ul className="space-y-1.5 text-xs">{company.suppliers.map((s) => <li key={s}>• {s}</li>)}</ul>
+              <h4 className="text-xs font-bold uppercase tracking-wider text-[var(--text-secondary)] pt-2">Customers</h4>
+              <ul className="space-y-1.5 text-xs">{company.customers.map((s) => <li key={s}>• {s}</li>)}</ul>
+            </div>
+            <div className="groww-card p-5 space-y-2.5">
+              <h4 className="text-xs font-bold uppercase tracking-wider text-[var(--text-secondary)]">Revenue mix (approx.)</h4>
+              {Object.entries(company.revenueMix).map(([k, v]) => (
+                <div key={k} className="text-xs space-y-1">
+                  <div className="flex justify-between"><span>{k}</span><span className="font-mono font-semibold">{v}%</span></div>
+                  <div className="h-1.5 rounded-full bg-[var(--card-inner)]"><div className="h-full rounded-full bg-[var(--brand)]" style={{ width: `${v}%` }} /></div>
+                </div>
+              ))}
+            </div>
+            <div className="groww-card p-5 space-y-2">
+              <h4 className="text-xs font-bold uppercase tracking-wider text-[var(--text-secondary)]">Watch-points</h4>
+              <ul className="space-y-1.5 text-xs">{company.risks.map((s) => <li key={s}>• {s}</li>)}</ul>
+            </div>
+          </div>
+          <p className="text-[11px] text-[var(--text-muted)]">Revenue mixes are rounded from recent annual reports and are indicative. Commodity proxies are front-month futures.</p>
         </div>
       </div>
     </div>
