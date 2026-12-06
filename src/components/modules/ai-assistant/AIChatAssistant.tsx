@@ -61,7 +61,7 @@ function link(href: string, label: string, key: string) {
   if (!SAFE_URL.test(url)) return <React.Fragment key={key}>{label}</React.Fragment>;
   return (
     <a key={key} href={url} target="_blank" rel="noopener noreferrer" className="text-brand underline underline-offset-2 break-words">
-      {label === href ? url.replace(/^https?:\/\/(www\.)?/, '').slice(0, 60) : label}
+      {label === href ? `${new URL(url).hostname.replace(/^www\./, '')} ↗` : label}
     </a>
   );
 }

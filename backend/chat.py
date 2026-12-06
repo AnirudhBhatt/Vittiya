@@ -44,6 +44,7 @@ Rules:
 - Keep answers clear and concise: short paragraphs or bullets, about 220 words unless the user asks for depth.
 - Format with short paragraphs, bullet lists, **bold** and links written as [title](url) only. Never use tables or headings.
 - When tools returned links, end with a line "Sources and further reading:" followed by 2-4 bullet links, using only URLs that appeared in tool results. Never make up a URL.
+- Only state facts that appear in tool results or that are well established. Do not add figures, dates or names you are unsure of.
 - GMP means grey market premium: an unofficial pre-listing indicator, not a guarantee.
 - For "should I buy" questions give balanced, educational analysis (trend, valuation context, risks) and remind that this is not investment advice. Never tell the user to place a trade.
 - When a part of the app helps, end with one line: `TAB: <tabKey>` using one of: """ + ", ".join(TABS) + """.
@@ -257,6 +258,32 @@ async def _complete(p: Dict[str, Any], messages: List[Dict[str, Any]], use_tools
     raise RuntimeError(last)
 
 
+def _collect_titles(obj: Any, out: Dict[str, str]) -> None:
+    """Remembers the title of every link a tool returned, to label bare URLs in the reply."""
+    if isinstance(obj, dict):
+        url = obj.get("url") or obj.get("link")
+        if isinstance(url, str) and url.startswith("http") and obj.get("title"):
+            src = obj.get("source")
+            out[url] = f"{obj['title']}" + (f" ({src})" if src and src not in str(obj["title"]) else "")
+        for v in obj.values():
+            _collect_titles(v, out)
+    elif isinstance(obj, list):
+        for v in obj:
+            _collect_titles(v, out)
+
+
+def _name_links(text: str, titles: Dict[str, str]) -> str:
+    """Turns bare URLs into [title](url) links, using titles from tool results."""
+    def repl(m: re.Match) -> str:
+        url = m.group(0).rstrip(".,;)")
+        tail = m.group(0)[len(url):]
+        title = titles.get(url)
+        if not title:
+            return m.group(0)
+        return f"[{title.replace('[', '(').replace(']', ')')}]({url}){tail}"
+    return re.sub(r"(?<![(\[])https?://[^\s<>\]]+", repl, text)
+
+
 def _extract_tab(text: str) -> tuple[str, Optional[str]]:
     """Removes every `TAB: <key>` line from the reply and returns the last valid key."""
     pattern = re.compile(r"^\s*`?TAB:\s*`?([A-Za-z]+)`?\s*$", re.MULTILINE)
@@ -280,12 +307,14 @@ async def chat(messages: List[Dict[str, str]]) -> Dict[str, Any]:
 
     convo: List[Dict[str, Any]] = [{"role": "system", "content": SYSTEM_PROMPT}, *history]
     used: List[str] = []
+    titles: Dict[str, str] = {}
     try:
         for _ in range(5):
             msg = await _complete(p, convo)
             calls = msg.get("tool_calls") or []
             if not calls:
                 text, tab = _extract_tab(msg.get("content") or "")
+                text = _name_links(text, titles)
                 return {"reply": text, "tab": tab, "tabName": TABS.get(tab) if tab else None,
                         "tools_used": used, "model": f"{p['name']}:{p.get('used_model', p['model'])}"}
             convo.append({"role": "assistant", "content": msg.get("content") or "", "tool_calls": calls})
@@ -297,9 +326,11 @@ async def chat(messages: List[Dict[str, str]]) -> Dict[str, Any]:
                     args = {}
                 used.append(fn)
                 result = await run_tool(fn, args)
+                _collect_titles(result, titles)
                 convo.append({"role": "tool", "tool_call_id": c["id"], "content": json.dumps(result, default=str)[:4500]})
         msg = await _complete(p, convo, use_tools=False)
         text, tab = _extract_tab(msg.get("content") or "")
+        text = _name_links(text, titles)
         return {"reply": text, "tab": tab, "tabName": TABS.get(tab) if tab else None, "tools_used": used,
                 "model": f"{p['name']}:{p.get('used_model', p['model'])}"}
     except Exception as e:
