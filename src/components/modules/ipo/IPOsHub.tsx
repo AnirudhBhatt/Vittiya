@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { AlertTriangle, BookmarkCheck, BookmarkPlus, ExternalLink, Rocket } from 'lucide-react';
+import { AlertTriangle, BookmarkCheck, BookmarkPlus, ExternalLink, Rocket, Search } from 'lucide-react';
 import { api, type IPO } from '../../../services/api';
 import { useApi } from '../../../hooks/useApi';
 import { usePersistentState } from '../../../hooks/usePersistentState';
@@ -7,6 +7,7 @@ import { timeAgo } from '../../../lib/format';
 import { logHistory } from '../../../lib/sync';
 import { EmptyState, ErrorState, SectionHeader, Segmented, SkeletonRows } from '../../ui';
 
+const PAGE = 60;
 const STATUS_TABS = ['Open', 'Upcoming', 'Closed', 'Listed', 'My applications'] as const;
 type StatusTab = (typeof STATUS_TABS)[number];
 const STATUS_MAP: Record<Exclude<StatusTab, 'My applications'>, IPO['status']> = {
@@ -33,6 +34,8 @@ export const IPOsHub: React.FC = () => {
   const [board, setBoard] = useState<'All' | 'Mainboard' | 'SME'>('All');
   const [applied, setApplied] = usePersistentState<string[]>('vittiya_applied_ipos', []);
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [query, setQuery] = useState('');
+  const [shown, setShown] = useState(PAGE);
 
   const all = useMemo(() => feed.data?.items ?? [], [feed.data]);
   const counts = useMemo(() => {
@@ -47,11 +50,15 @@ export const IPOsHub: React.FC = () => {
     return c;
   }, [all, board, applied]);
 
-  const list = all.filter(
+  const ql = query.trim().toLowerCase();
+  const matches = all.filter(
     (i) =>
       (board === 'All' || i.category === board) &&
-      (status === 'My applications' ? applied.includes(i.id) : i.status === STATUS_MAP[status])
+      (ql
+        ? `${i.companyName} ${i.symbol ?? ''} ${i.sector ?? ''}`.toLowerCase().includes(ql)
+        : status === 'My applications' ? applied.includes(i.id) : i.status === STATUS_MAP[status])
   );
+  const list = matches.slice(0, shown);
   const selected = list.find((i) => i.id === selectedId) ?? list[0] ?? null;
   const isApplied = (id: string) => applied.includes(id);
   const toggleApplied = (ipo: IPO) => {
@@ -88,13 +95,23 @@ export const IPOsHub: React.FC = () => {
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
           <div className="seg overflow-x-auto scrollbar-none">
             {STATUS_TABS.map((t) => (
-              <button key={t} aria-pressed={status === t} onClick={() => setStatus(t)}>
+              <button key={t} aria-pressed={!ql && status === t} onClick={() => { setStatus(t); setQuery(''); setShown(PAGE); }}>
                 {t} <span className="opacity-60">{counts[t] ?? 0}</span>
               </button>
             ))}
           </div>
-          <Segmented options={['All', 'Mainboard', 'SME'] as const} value={board} onChange={setBoard} />
+          <Segmented options={['All', 'Mainboard', 'SME'] as const} value={board} onChange={(b) => { setBoard(b); setShown(PAGE); }} />
         </div>
+        <label className="relative block">
+          <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-[var(--text-muted)]" />
+          <input
+            className="input w-full pl-9"
+            placeholder={`Search all ${all.length ? all.length.toLocaleString('en-IN') + ' ' : ''}IPOs by company, symbol or sector`}
+            value={query}
+            onChange={(e) => { setQuery(e.target.value); setShown(PAGE); }}
+            aria-label="Search IPOs"
+          />
+        </label>
       </div>
 
       {feed.error && !feed.data && <ErrorState message={`IPO data unavailable: ${feed.error}`} onRetry={feed.reload} />}
@@ -109,7 +126,7 @@ export const IPOsHub: React.FC = () => {
           <div className="lg:col-span-3 groww-card p-3 max-h-[680px] overflow-y-auto">
             {list.length === 0 ? (
               <EmptyState
-                title={status === 'My applications' ? 'No applications tracked yet' : `No ${status.toLowerCase()} IPOs`}
+                title={ql ? `No IPOs match “${query}”` : status === 'My applications' ? 'No applications tracked yet' : `No ${status.toLowerCase()} IPOs`}
                 hint={status === 'My applications' ? 'Use “Track as applied” on any IPO to keep your own list here.' : 'Try another board or status.'}
               />
             ) : (
@@ -150,6 +167,11 @@ export const IPOsHub: React.FC = () => {
                   ))}
                 </tbody>
               </table>
+            )}
+            {matches.length > list.length && (
+              <button className="btn-ghost w-full text-xs mt-2" onClick={() => setShown(shown + PAGE)}>
+                Show more ({(matches.length - list.length).toLocaleString('en-IN')} remaining)
+              </button>
             )}
           </div>
 
