@@ -14,6 +14,7 @@ import json
 import math
 import os
 import re
+import time
 from typing import Any, Dict, List, Optional
 
 import causal
@@ -227,22 +228,44 @@ async def run_tool(name: str, args: Dict[str, Any]) -> Any:
 # ---------------------------------------------------------------------------
 # LLM provider
 # ---------------------------------------------------------------------------
+# Free-tier limits are per model, so when one is busy the next available one answers.
+GROQ_BACKUPS = ["meta-llama/llama-4-scout-17b-16e-instruct", "openai/gpt-oss-20b", "qwen/qwen3-32b",
+                "llama-3.3-70b-versatile", "llama-3.1-8b-instant"]
+_available: Dict[str, Any] = {"at": 0.0, "ids": None}
+
+
+async def _available_models(p: Dict[str, Any]) -> Optional[set]:
+    """Model ids the provider currently serves (refreshed hourly), or None if unknown."""
+    if _available["ids"] is not None and time.time() - _available["at"] < 3600:
+        return _available["ids"]
+    try:
+        r = await market.client().get(f"{p['base']}/models", headers={"Authorization": f"Bearer {p['key']}"}, timeout=10)
+        if r.status_code == 200:
+            _available.update(at=time.time(), ids={m["id"] for m in r.json().get("data", [])})
+    except Exception:
+        pass
+    return _available["ids"]
+
+
 def provider() -> Optional[Dict[str, Any]]:
     if os.getenv("LLM_BASE_URL") and os.getenv("LLM_API_KEY"):
         return {"base": os.environ["LLM_BASE_URL"].rstrip("/"), "key": os.environ["LLM_API_KEY"],
                 "model": os.getenv("LLM_MODEL", "gpt-4o-mini"), "name": "custom"}
     if os.getenv("GROQ_API_KEY"):
         primary = os.getenv("LLM_MODEL", "openai/gpt-oss-120b")
-        # Free-tier limits are per model, so a busy model falls through to the next one.
-        backups = [m for m in ("llama-3.3-70b-versatile", "openai/gpt-oss-20b") if m != primary]
         return {"base": "https://api.groq.com/openai/v1", "key": os.environ["GROQ_API_KEY"],
-                "model": primary, "backups": backups, "name": "groq"}
+                "model": primary, "backups": [m for m in GROQ_BACKUPS if m != primary], "name": "groq"}
     return None
 
 
 async def _complete(p: Dict[str, Any], messages: List[Dict[str, Any]], use_tools: bool = True) -> Dict[str, Any]:
     last = ""
-    for model in [p["model"], *p.get("backups", [])]:
+    models = [p["model"], *p.get("backups", [])]
+    if p.get("backups"):
+        ids = await _available_models(p)
+        if ids:
+            models = [m for m in models if m in ids] or models
+    for model in models:
         body: Dict[str, Any] = {"model": model, "messages": messages, "temperature": 0.3, "max_tokens": 1400}
         if use_tools:
             body["tools"] = TOOLS
@@ -253,7 +276,7 @@ async def _complete(p: Dict[str, Any], messages: List[Dict[str, Any]], use_tools
             p["used_model"] = model
             return r.json()["choices"][0]["message"]
         last = f"LLM HTTP {r.status_code}: {r.text[:200]}"
-        if r.status_code != 429 and r.status_code < 500:
+        if r.status_code in (400, 401, 403):
             break
     raise RuntimeError(last)
 
@@ -288,7 +311,8 @@ def _extract_tab(text: str) -> tuple[str, Optional[str]]:
     """Removes every `TAB: <key>` line from the reply and returns the last valid key."""
     pattern = re.compile(r"^\s*`?TAB:\s*`?([A-Za-z]+)`?\s*$", re.MULTILINE)
     keys = [k for k in pattern.findall(text or "") if k in TABS]
-    body = pattern.sub("", text or "")
+    body = re.sub(r"<think>.*?</think>", "", text or "", flags=re.S)
+    body = pattern.sub("", body)
     # Some models cite as 【url】; turn those into normal links.
     body = re.sub(r"【\s*(https?://[^】\s]+)[^】]*】", r"[source](\1)", body)
     body = re.sub(r"【[^】]*】", "", body)
@@ -451,7 +475,7 @@ async def fallback(q: str) -> Dict[str, Any]:
 
     # 6. News
     if re.search(r"news|headline|happening|latest|update|market today|sentiment", ql):
-        topic = re.sub(r"\b(what|whats|is|are|the|latest|news|headlines?|happening|with|about|on|in|today|update|updates|any|tell|me)\b", " ", ql)
+        topic = re.sub(r"\b(what|whats|is|are|the|latest|news|headlines?|happening|with|about|on|in|today|update|updates|any|tell|me|give|show|sources?|links?|please|and)\b", " ", ql)
         topic = " ".join(re.sub(r"[^a-z0-9&\- ]", " ", topic).split())
         res = await (news.search(topic, 6) if len(topic) >= 3 else news.latest(limit=6))
         used.append("get_news")
