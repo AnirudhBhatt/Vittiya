@@ -1,302 +1,339 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { Mic, MicOff, Send, Square, Volume2, VolumeX, X } from 'lucide-react';
-import { api, type NewsArticle } from '../../services/api';
+import { CheckCircle2, Keyboard, Mic, MicOff, Send, Sparkles, X, XCircle } from 'lucide-react';
+import { api, type AgentStep } from '../../services/api';
 import { getSyncCode, logHistory } from '../../lib/sync';
-import { loadAccount, placeOrder } from '../../lib/paper';
-import { VOICE_LANGS, canListen, canSpeak, listen, speak, stopSpeaking } from '../../lib/speech';
+import { runActions, type AppHandlers } from '../../lib/appActions';
+import { canListen, listen } from '../../lib/speech';
+import { LiveMic, NATURAL_VOICES, Speaker, canRecord } from '../../lib/voice';
 
-interface Props {
-  onNavigateTab: (tab: string) => void;
-  onSelectStock: (symbol: string) => void;
-  onSetTheme: (theme: 'dark' | 'light') => void;
-  news: NewsArticle[];
-}
+type Phase = 'idle' | 'listening' | 'transcribing' | 'thinking' | 'speaking' | 'paused';
 
-interface Entry {
-  role: 'user' | 'assistant';
-  text: string;
-  action?: { label: string; run: () => void };
-}
-
-/** Spoken names for each tab, most specific first. */
-const TAB_WORDS: [RegExp, string, string][] = [
-  [/paper|practice|practise|virtual|demo trad/, 'paper', 'Paper Trading'],
-  [/all stocks|stock list|every stock|screener/, 'allStocks', 'All Stocks'],
-  [/explore|stocks? (page|tab|section)|^stocks?$|market(s)? page/, 'dashboard', 'Explore Stocks'],
-  [/news|headline|radar/, 'news', 'News Radar'],
-  [/brain/, 'brain', 'Causal Brain'],
-  [/causal|dag|scenario|what if|simulat/, 'causal', 'Causal DAG'],
-  [/ipo/, 'ipos', 'IPOs'],
-  [/commodit|gold|crude|oil|silver/, 'commodities', 'Commodities'],
-  [/currenc|forex|\bfx\b|rupee|dollar|exchange rate/, 'currency', 'FX & Currency'],
-  [/heat ?map|global|world|map/, 'heatmap', 'Global Heatmap'],
-  [/supply/, 'supply', 'Supply Chain'],
-  [/stress|portfolio|risk/, 'portfolio', 'Portfolio Stress'],
-  [/calculat|sip|emi|tax/, 'calcHub', 'Calculators'],
-  [/assistant|chat|agent|ai\b/, 'chat', 'AI Assistant'],
-  [/history|activity/, 'history', 'My History'],
-  [/dashboard|home|main/, 'masterDashboard', 'Dashboard']
-];
-
-const NUMBER_WORDS: Record<string, number> = {
-  a: 1, an: 1, one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10,
-  eleven: 11, twelve: 12, fifteen: 15, twenty: 20, thirty: 30, forty: 40, fifty: 50, hundred: 100,
-  ek: 1, do: 2, teen: 3, char: 4, paanch: 5, das: 10, bees: 20, pachas: 50, sau: 100
+const PHASE_TEXT: Record<Phase, string> = {
+  idle: 'Starting…',
+  listening: 'Listening',
+  transcribing: 'Got it…',
+  thinking: 'Working on it',
+  speaking: 'Speaking · tap the orb to interrupt',
+  paused: 'Paused · tap the orb to talk'
 };
 
-const toQty = (w: string) => (/^\d+$/.test(w) ? Number(w) : NUMBER_WORDS[w] ?? NaN);
+const LANGS = [
+  { code: 'en-IN', label: 'English (India)' },
+  { code: 'en-US', label: 'English (US)' },
+  { code: 'hi-IN', label: 'हिन्दी' }
+];
 
-const HELP =
-  'You can say things like: open IPOs, show Infosys, price of TCS, buy 10 shares of Reliance, sell 5 TCS, how is my paper trading, read the headlines, dark mode, or ask any market question.';
+const SUGGESTIONS = [
+  'Buy 10 shares of Infosys in my paper account',
+  'How is my paper trading going?',
+  'Open the IPO page',
+  'What is happening with crude oil today?',
+  'Add Tata Motors to my watchlist',
+  'What if the repo rate is cut by 50 basis points?'
+];
 
-const tabFor = (target: string) => TAB_WORDS.find(([re]) => re.test(target));
+/** Plain caption text: no markdown, links or URLs. */
+const caption = (t: string) =>
+  t
+    .replace(/\[([^\]]+)\]\((https?:[^)]+)\)/g, '$1')
+    .replace(/https?:\/\/\S+/g, '')
+    .replace(/\*\*|__|`/g, '')
+    .replace(/^\s*[-*]\s+/gm, '• ')
+    .trim();
 
-async function resolveIndian(name: string) {
-  const r = await api.search(name.replace(/\b(shares?|stocks?|ltd|limited|the)\b/g, '').trim());
-  return r.results.find((x) => /\.NS$/.test(x.yf_symbol)) ?? r.results.find((x) => /\.BO$/.test(x.yf_symbol)) ?? null;
-}
+const BYE = /^(stop|bye|goodbye|good bye|that'?s all|exit|close|band karo|bas)\b[.!]?$/i;
 
-async function resolveAny(name: string) {
-  const r = await api.search(name.replace(/\b(shares?|stocks?|chart|price|ltd|limited|the)\b/g, '').trim());
-  return r.results.find((x) => /\.NS$/.test(x.yf_symbol)) ?? r.results[0] ?? null;
-}
-
-const inr = (v: number) => `₹${v.toLocaleString('en-IN', { maximumFractionDigits: 2 })}`;
-
-export const VoiceAssistant: React.FC<Props> = ({ onNavigateTab, onSelectStock, onSetTheme, news }) => {
+export const VoiceAssistant: React.FC<{ handlers: AppHandlers }> = ({ handlers }) => {
   const [open, setOpen] = useState(false);
-  const [listening, setListening] = useState(false);
-  const [interim, setInterim] = useState('');
-  const [busy, setBusy] = useState(false);
-  const [entries, setEntries] = useState<Entry[]>([]);
+  const [phase, setPhase] = useState<Phase>('idle');
+  const [level, setLevel] = useState(0);
+  const [heard, setHeard] = useState('');
+  const [answer, setAnswer] = useState('');
+  const [steps, setSteps] = useState<AgentStep[]>([]);
+  const [done, setDone] = useState<{ ok: boolean; text: string }[]>([]);
+  const [error, setError] = useState('');
+  const [typing, setTyping] = useState(false);
   const [typed, setTyped] = useState('');
-  const [voiceOut, setVoiceOut] = useState(() => localStorage.getItem('vittiya_voice_out') !== 'off');
+  const [voice, setVoice] = useState(() => localStorage.getItem('vittiya_voice_name') || 'hannah');
   const [lang, setLang] = useState(() => localStorage.getItem('vittiya_voice_lang') || 'en-IN');
-  const stopRef = useRef<() => void>(() => undefined);
-  const chatRef = useRef<{ role: 'user' | 'assistant'; content: string }[]>([]);
-  const endRef = useRef<HTMLDivElement>(null);
+  const [engine, setEngine] = useState<'natural' | 'device'>('natural');
 
-  useEffect(() => { localStorage.setItem('vittiya_voice_out', voiceOut ? 'on' : 'off'); }, [voiceOut]);
-  useEffect(() => { localStorage.setItem('vittiya_voice_lang', lang); }, [lang]);
-  useEffect(() => { endRef.current?.scrollIntoView({ block: 'end' }); }, [entries, interim]);
+  const mic = useRef<LiveMic | null>(null);
+  const speaker = useRef(new Speaker());
+  const session = useRef(0);
+  const abort = useRef<AbortController | null>(null);
+  const history = useRef<{ role: 'user' | 'assistant'; content: string }[]>([]);
+  const useBrowserStt = useRef(!canRecord());
+  const listenRef = useRef<(id: number, quiet?: number) => Promise<void>>(async () => undefined);
 
-  const reply = useCallback(
-    (text: string, action?: Entry['action']) => {
-      setEntries((e) => [...e, { role: 'assistant' as const, text, action }].slice(-30));
-      if (voiceOut) speak(text, { lang });
-    },
-    [voiceOut, lang]
-  );
+  useEffect(() => { localStorage.setItem('vittiya_voice_name', voice); speaker.current.voice = voice; }, [voice]);
+  useEffect(() => { localStorage.setItem('vittiya_voice_lang', lang); speaker.current.lang = lang; }, [lang]);
+  useEffect(() => { speaker.current.onLevel = setLevel; }, []);
 
-  const handle = useCallback(
-    async (raw: string) => {
-      const said = raw.trim();
-      if (!said) return;
-      setEntries((e) => [...e, { role: 'user' as const, text: said }].slice(-30));
-      const t = said.toLowerCase().replace(/[?!,.]/g, ' ').replace(/\s+/g, ' ').trim();
-      setBusy(true);
+  const stopAll = useCallback(() => {
+    session.current++;
+    abort.current?.abort();
+    speaker.current.stop();
+    mic.current?.close();
+    mic.current = null;
+    setLevel(0);
+  }, []);
+
+  const close = useCallback(() => {
+    stopAll();
+    setOpen(false);
+    setPhase('idle');
+  }, [stopAll]);
+
+  /** One request: think, act on screen, answer aloud, then listen again. */
+  const respond = useCallback(
+    async (text: string, id: number) => {
+      const q = text.trim();
+      if (!q || id !== session.current) return;
+      if (BYE.test(q)) return close();
+      setHeard(q);
+      setAnswer('');
+      setSteps([]);
+      setDone([]);
+      setError('');
+      setPhase('thinking');
+      history.current = [...history.current, { role: 'user' as const, content: q }].slice(-10);
+      let reply = '';
       try {
-        if (/^(stop|cancel|quiet|be quiet|shut up|silence|chup)\b/.test(t)) {
-          stopSpeaking();
-          return;
-        }
-        if (/^(help|what can you do|commands)/.test(t)) return reply(HELP);
-        const theme = t.match(/\b(dark|light|night|day)\s*(mode|theme)\b/);
-        if (theme) {
-          const mode = theme[1] === 'dark' || theme[1] === 'night' ? 'dark' : 'light';
-          onSetTheme(mode);
-          return reply(`Switched to ${mode} mode.`);
-        }
-
-        // Paper trading orders: "buy 10 shares of TCS", "sell five infosys", "buy TCS 10 shares"
-        let order: [string, string, string] | null = null;
-        const o1 = t.match(/\b(buy|sell|purchase|kharido|becho)\s+(\d+|[a-z]+)\s+(?:shares?\s+|stocks?\s+|units?\s+)?(?:of\s+)?(.+)$/);
-        const o2 = t.match(/\b(buy|sell|purchase|kharido|becho)\s+(.+?)\s+(\d+)\s*(?:shares?|stocks?)?$/);
-        if (o2) order = [o2[1], o2[3], o2[2]];
-        else if (o1) order = [o1[1], o1[2], o1[3]];
-        if (order) {
-          const side = /sell|becho/.test(order[0]) ? 'SELL' : 'BUY';
-          const qty = toQty(order[1]);
-          if (!Number.isFinite(qty) || qty <= 0) return reply('How many shares? Say for example: buy 10 shares of TCS.');
-          const stock = await resolveIndian(order[2]);
-          if (!stock) return reply(`I could not find an NSE or BSE stock called ${order[2]}.`);
-          try {
-            const r = await placeOrder(stock.symbol, side, qty, stock.name);
-            return reply(r.message, { label: 'Open Paper Trading', run: () => onNavigateTab('paper') });
-          } catch (e) {
-            return reply(e instanceof Error ? e.message : 'The paper order failed.');
-          }
-        }
-
-        if (/(review|analy[sz]e|how am i (doing|trading)|how is my (paper )?trading|my trading (performance|report)|rate my trad)/.test(t)) {
-          const acct = loadAccount();
-          if (!acct.trades.length) {
-            onNavigateTab('paper');
-            return reply('You have no paper trades yet. I opened Paper Trading: say something like buy 10 shares of Infosys to start.');
-          }
-          const r = await api.paperReview(acct);
-          onNavigateTab('paper');
-          const m = r.metrics;
-          const bench = r.benchmark ? ` The NIFTY 50 returned ${r.benchmark.return_pct} percent over the same period.` : '';
-          const tip = r.improvements[0] ? ` Top thing to work on: ${r.improvements[0]}` : '';
-          const good = r.strengths[0] ? ` Doing well: ${r.strengths[0]}` : '';
-          const ret = Number(m.total_return_pct);
-          const move = Math.abs(ret) < 0.01 ? 'flat so far' : `${ret > 0 ? 'up' : 'down'} ${Math.abs(ret)} percent`;
-          return reply(`Your practice score is ${r.score} out of 100, ${r.grade}. Your account is ${move}.${Number(m.days_active) >= 1 ? bench : ''}${good}${tip}`);
-        }
-
-        if (/\bmy (paper )?(balance|cash|account|positions|holdings)\b/.test(t)) {
-          const a = loadAccount();
-          const pos = Object.entries(a.positions);
-          return reply(
-            `Your paper account has ${inr(a.cash)} in cash and ${pos.length} open position${pos.length === 1 ? '' : 's'}${pos.length ? `: ${pos.slice(0, 5).map(([s, p]) => `${p.qty} ${s}`).join(', ')}` : ''}.`,
-            { label: 'Open Paper Trading', run: () => onNavigateTab('paper') }
-          );
-        }
-
-        if (/\b(read|tell me|what are) (the |me the )?(latest |top |today'?s )?(news|headlines)\b/.test(t)) {
-          const top = news.slice(0, 3);
-          if (!top.length) return reply('The news feed is still loading. Try again in a moment.');
-          return reply(`Top headlines. ${top.map((n, i) => `${i + 1}: ${n.title}, from ${n.source}.`).join(' ')}`, { label: 'Open News Radar', run: () => onNavigateTab('news') });
-        }
-
-        const price = t.match(/(?:price of|quote for|how is|how's|what is|what's)\s+(.+?)(?:\s+(?:trading|doing|stock|share|price|at|today|now))*$/);
-        if (price && /(price|quote|trading|doing)/.test(t)) {
-          const stock = await resolveAny(price[1]);
-          if (!stock) return reply(`I could not find ${price[1]}.`);
-          const q = (await api.quotes([stock.symbol])).quotes[stock.symbol];
-          if (!q) return reply(`No live price for ${stock.name} right now.`);
-          const cur = /\.(NS|BO)$/.test(q.yf_symbol) ? '₹' : '';
-          return reply(
-            `${stock.name} is at ${cur}${q.price.toLocaleString('en-IN')}, ${q.change_pct >= 0 ? 'up' : 'down'} ${Math.abs(q.change_pct).toFixed(2)} percent today. The market is ${q.market_state === 'OPEN' ? 'open' : 'closed'}.`,
-            { label: `Open ${stock.symbol}`, run: () => onSelectStock(stock.symbol) }
-          );
-        }
-
-        const nav = t.match(/^(?:please )?(?:open|go to|goto|show( me)?|take me to|switch to|navigate to|launch)\s+(?:the\s+)?(.+?)(?:\s+(?:tab|page|section|module))?$/);
-        if (nav) {
-          const target = nav[2];
-          const tab = tabFor(target);
-          if (tab && !/\b(chart|stock|share)s?\b.+/.test(target)) {
-            onNavigateTab(tab[1]);
-            return reply(`Opening ${tab[2]}.`);
-          }
-          const stock = await resolveAny(target);
-          if (stock) {
-            onSelectStock(stock.symbol);
-            return reply(`Opening ${stock.name}.`);
-          }
-        }
-
-        // Anything else goes to the research agent.
-        chatRef.current = [...chatRef.current, { role: 'user' as const, content: said }].slice(-8);
-        const r = await api.chat(chatRef.current, getSyncCode());
-        chatRef.current = [...chatRef.current, { role: 'assistant' as const, content: r.reply }].slice(-8);
-        logHistory('question', said);
-        reply(r.reply, r.tab ? { label: `Open ${r.tabName ?? r.tab}`, run: () => onNavigateTab(r.tab!) } : undefined);
+        const r = await api.chat(history.current, getSyncCode(), true);
+        if (id !== session.current) return;
+        setSteps(r.steps ?? []);
+        const results = await runActions(r.actions, handlers);
+        setDone(results);
+        reply = r.reply.split(/\n\s*Sources and further reading:/i)[0].trim();
+        const failed = results.filter((x) => !x.ok).map((x) => x.text);
+        if (failed.length) reply = `${reply} ${failed.join(' ')}`.trim();
+        history.current = [...history.current, { role: 'assistant' as const, content: reply }].slice(-10);
+        logHistory('question', q, { voice: true, tools: r.tools_used });
       } catch (e) {
-        reply(e instanceof Error ? `Sorry, that did not work: ${e.message}` : 'Sorry, that did not work.');
-      } finally {
-        setBusy(false);
+        reply = e instanceof Error ? `Sorry, I couldn't do that: ${e.message}.` : 'Sorry, something went wrong.';
       }
+      if (id !== session.current) return;
+      setAnswer(reply);
+      setPhase('speaking');
+      await speaker.current.speak(reply);
+      setEngine(speaker.current.engine);
+      if (id === session.current) void listenRef.current(id);
     },
-    [news, onNavigateTab, onSelectStock, onSetTheme, reply]
+    [handlers, close]
   );
 
-  const startListening = useCallback(() => {
-    stopSpeaking();
-    setOpen(true);
-    setInterim('');
-    setListening(true);
-    stopRef.current = listen({
-      lang,
-      onInterim: setInterim,
-      onFinal: (text) => { setInterim(''); handle(text); },
-      onError: (m) => setEntries((e) => [...e, { role: 'assistant' as const, text: m }]),
-      onEnd: () => setListening(false)
-    });
-  }, [handle, lang]);
+  const listenTurn = useCallback(
+    async (id: number, quietTurns = 0): Promise<void> => {
+      if (id !== session.current) return;
+      setPhase('listening');
+      if (useBrowserStt.current) {
+        if (!canListen()) {
+          setError('Voice input is not available in this browser. Type your request instead.');
+          setTyping(true);
+          return setPhase('paused');
+        }
+        let finalText = '';
+        abort.current = new AbortController();
+        const signal = abort.current.signal;
+        await new Promise<void>((resolve) => {
+          const stop = listen({ lang, onInterim: setHeard, onFinal: (t) => (finalText = t), onError: (m) => setError(m), onEnd: resolve });
+          signal.addEventListener('abort', stop);
+        });
+        if (id !== session.current) return;
+        if (!finalText) return quietTurns >= 1 ? setPhase('paused') : listenTurn(id, quietTurns + 1);
+        return respond(finalText, id);
+      }
+      try {
+        if (!mic.current) {
+          mic.current = new LiveMic();
+          await mic.current.open();
+        }
+      } catch {
+        mic.current = null;
+        setError('Microphone access was blocked. Allow the microphone for this site, or type instead.');
+        setTyping(true);
+        return setPhase('paused');
+      }
+      abort.current = new AbortController();
+      const blob = await mic.current.capture({ onLevel: setLevel, signal: abort.current.signal }).catch(() => null);
+      if (id !== session.current) return;
+      if (!blob) return quietTurns >= 1 ? setPhase('paused') : listenTurn(id, quietTurns + 1);
+      setPhase('transcribing');
+      let text = '';
+      try {
+        text = await api.transcribe(blob, lang.slice(0, 2));
+      } catch {
+        // Server speech recognition unavailable: use the browser's own for this session.
+        if (canListen()) {
+          useBrowserStt.current = true;
+          setError('Switched to this browser’s speech recognition.');
+          return listenTurn(id, quietTurns);
+        }
+        setError('Speech recognition is unavailable right now. Type your request instead.');
+        setTyping(true);
+        return setPhase('paused');
+      }
+      if (id !== session.current) return;
+      // Whisper sometimes returns these for silence or noise.
+      if (!text || /^(thank you|thanks for watching|you)[.!]?$/i.test(text)) return listenTurn(id, quietTurns + 1);
+      return respond(text, id);
+    },
+    [lang, respond]
+  );
+  useEffect(() => { listenRef.current = listenTurn; }, [listenTurn]);
 
-  // Alt+V toggles the microphone from anywhere.
+  const start = useCallback(() => {
+    stopAll();
+    const id = ++session.current;
+    setOpen(true);
+    setHeard('');
+    setAnswer('');
+    setSteps([]);
+    setDone([]);
+    setError('');
+    void listenTurn(id);
+  }, [listenTurn, stopAll]);
+
+  /** Tap on the orb: interrupt speech, end the current sentence, or resume. */
+  const tapOrb = () => {
+    if (phase === 'speaking') return speaker.current.stop();
+    if (phase === 'listening') return mic.current?.finish();
+    if (phase === 'paused' || phase === 'idle') void listenTurn(++session.current);
+  };
+
+  const pause = () => {
+    if (phase === 'paused') return tapOrb();
+    abort.current?.abort();
+    speaker.current.stop();
+    session.current++;
+    setLevel(0);
+    setPhase('paused');
+  };
+
+  const sendText = (t: string) => {
+    if (!t.trim()) return;
+    abort.current?.abort();
+    speaker.current.stop();
+    void respond(t, ++session.current);
+  };
+
+  // Alt+V opens or closes; Esc closes.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.altKey && (e.key === 'v' || e.key === 'V' || e.code === 'KeyV')) {
+      if (e.altKey && e.code === 'KeyV') {
         e.preventDefault();
-        if (listening) stopRef.current();
-        else startListening();
-      }
+        if (open) close();
+        else start();
+      } else if (e.key === 'Escape' && open) close();
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [listening, startListening]);
+  }, [open, start, close]);
 
-  const supported = canListen();
+  useEffect(() => () => stopAll(), [stopAll]);
+
+  const scale = 1 + level * (phase === 'speaking' ? 0.35 : 0.5);
+  const orbClass =
+    phase === 'thinking' || phase === 'transcribing'
+      ? 'voice-orb voice-orb-think'
+      : phase === 'speaking'
+        ? 'voice-orb voice-orb-speak'
+        : phase === 'paused'
+          ? 'voice-orb voice-orb-paused'
+          : 'voice-orb';
 
   return (
     <>
       {open && (
-        <div className="fixed bottom-24 left-4 sm:left-5 z-50 w-[calc(100vw-2rem)] sm:w-[380px] groww-card p-0 flex flex-col max-h-[70vh] fade-up" role="dialog" aria-label="Voice assistant">
-          <div className="flex items-center justify-between px-4 py-3 border-b border-[var(--border-color)]">
-            <div>
-              <div className="font-bold text-sm">Voice assistant</div>
-              <div className="text-[10px] text-[var(--text-muted)]">Speak a command or a question · Alt+V</div>
+        <div className="fixed inset-0 z-[60] voice-backdrop flex flex-col fade-up" role="dialog" aria-label="VITTIYA voice assistant">
+          <div className="flex items-center justify-between px-4 sm:px-8 pt-4 gap-2 flex-wrap">
+            <div className="flex items-center gap-2 text-sm font-semibold">
+              <Sparkles className="w-4 h-4 text-brand" /> VITTIYA Live
+              <span className="chip text-[10px]">{engine === 'natural' && voice !== 'device' && lang.startsWith('en') ? 'Natural voice' : 'Device voice'}</span>
             </div>
-            <div className="flex items-center gap-1">
-              <select className="input text-[11px] py-1 px-2" value={lang} onChange={(e) => setLang(e.target.value)} aria-label="Voice language">
-                {VOICE_LANGS.map((l) => <option key={l.code} value={l.code}>{l.label}</option>)}
+            <div className="flex items-center gap-2">
+              <select className="input text-xs py-1.5" value={voice} onChange={(e) => setVoice(e.target.value)} aria-label="Voice">
+                {NATURAL_VOICES.map((v) => <option key={v.id} value={v.id}>{v.label}</option>)}
               </select>
-              {canSpeak() && (
-                <button className="btn-ghost p-1.5" onClick={() => { if (voiceOut) stopSpeaking(); setVoiceOut(!voiceOut); }} aria-label={voiceOut ? 'Mute spoken replies' : 'Speak replies'} title={voiceOut ? 'Mute spoken replies' : 'Speak replies'}>
-                  {voiceOut ? <Volume2 className="w-4 h-4" /> : <VolumeX className="w-4 h-4" />}
-                </button>
-              )}
-              <button className="btn-ghost p-1.5" onClick={() => { stopRef.current(); stopSpeaking(); setOpen(false); }} aria-label="Close voice assistant">
-                <X className="w-4 h-4" />
-              </button>
+              <select className="input text-xs py-1.5" value={lang} onChange={(e) => setLang(e.target.value)} aria-label="Language">
+                {LANGS.map((l) => <option key={l.code} value={l.code}>{l.label}</option>)}
+              </select>
             </div>
           </div>
-          <div className="flex-1 overflow-y-auto px-4 py-3 space-y-2 text-sm min-h-[140px]">
-            {!entries.length && (
-              <div className="text-xs text-[var(--text-secondary)] space-y-2">
-                <p>{supported ? 'Tap the mic and speak.' : 'Voice input needs Chrome, Edge or Safari; you can still type commands below.'}</p>
-                <div className="flex flex-wrap gap-1.5">
-                  {['Open IPOs', 'Price of Reliance', 'Buy 10 shares of Infosys', 'How is my paper trading?', 'Read the headlines', 'What is the repo rate?'].map((s) => (
-                    <button key={s} className="chip text-[10px] hover:bg-[var(--brand-soft)]" onClick={() => handle(s)}>{s}</button>
+
+          <div className="flex-1 flex flex-col items-center justify-center px-6 text-center gap-6 min-h-0">
+            <button onClick={tapOrb} className="relative w-40 h-40 sm:w-48 sm:h-48 rounded-full focus:outline-none shrink-0" aria-label={PHASE_TEXT[phase]}>
+              <span className={orbClass} style={{ transform: `scale(${scale.toFixed(3)})` }} />
+              <span className="absolute inset-0 flex items-center justify-center">
+                {phase === 'paused' ? <MicOff className="w-8 h-8 text-white/80" /> : phase === 'listening' ? <Mic className="w-8 h-8 text-white/90" /> : null}
+              </span>
+            </button>
+            <div className="text-sm text-[var(--text-secondary)] h-5" aria-live="polite">{PHASE_TEXT[phase]}</div>
+            <div className="max-w-2xl w-full space-y-3 overflow-y-auto max-h-[38vh]">
+              {heard && <p className="text-base text-[var(--text-secondary)]">“{heard}”</p>}
+              {!!steps.length && (
+                <div className="flex flex-wrap justify-center gap-1.5">
+                  {steps.map((s, i) => (
+                    <span key={i} className="chip text-[10px] flex items-center gap-1">
+                      {s.ok ? <CheckCircle2 className="w-3 h-3 text-up" /> : <XCircle className="w-3 h-3 text-down" />} {s.label}
+                    </span>
                   ))}
                 </div>
-              </div>
-            )}
-            {entries.map((e, i) => (
-              <div key={i} className={e.role === 'user' ? 'text-right' : ''}>
-                <div className={`inline-block max-w-[90%] rounded-2xl px-3 py-2 text-left whitespace-pre-line ${e.role === 'user' ? 'bg-[var(--brand-soft)]' : 'card-inner'}`}>
-                  {e.role === 'assistant' ? e.text.split(/\n\s*Sources and further reading:/i)[0].replace(/\*\*/g, '').replace(/\[([^\]]+)\]\((https?:\/\/[^)]+)\)/g, '$1') : e.text}
-                  {e.action && (
-                    <button className="block mt-1.5 text-[11px] text-brand font-semibold" onClick={e.action.run}>{e.action.label} →</button>
-                  )}
+              )}
+              {answer && <p className="text-xl sm:text-2xl font-semibold leading-snug text-[var(--text-primary)] whitespace-pre-line">{caption(answer)}</p>}
+              {done.map((d, i) => (
+                <p key={i} className={`text-sm ${d.ok ? 'text-up' : 'text-down'}`}>{d.text}</p>
+              ))}
+              {error && <p className="text-xs text-[var(--warn)]">{error}</p>}
+              {!heard && !answer && (
+                <div className="flex flex-wrap justify-center gap-2 pt-2">
+                  {SUGGESTIONS.map((s) => (
+                    <button key={s} className="chip text-xs hover:bg-[var(--brand-soft)]" onClick={() => sendText(s)}>{s}</button>
+                  ))}
                 </div>
-              </div>
-            ))}
-            {interim && <div className="text-right text-[var(--text-secondary)] italic">{interim}…</div>}
-            {busy && <div className="text-xs text-[var(--text-muted)]">Working on it…</div>}
-            <div ref={endRef} />
+              )}
+            </div>
           </div>
-          <form
-            className="flex items-center gap-2 px-3 py-2 border-t border-[var(--border-color)]"
-            onSubmit={(e) => { e.preventDefault(); handle(typed); setTyped(''); }}
-          >
-            <input className="input flex-1 text-sm" placeholder="Or type a command…" value={typed} onChange={(e) => setTyped(e.target.value)} aria-label="Type a command" />
-            <button type="submit" className="btn-ghost p-2" disabled={!typed.trim() || busy} aria-label="Send command"><Send className="w-4 h-4" /></button>
-          </form>
+
+          <div className="pb-6 px-4 flex flex-col items-center gap-3">
+            {typing && (
+              <form className="w-full max-w-xl flex gap-2" onSubmit={(e) => { e.preventDefault(); sendText(typed); setTyped(''); }}>
+                <input autoFocus className="input flex-1" placeholder="Type a request…" value={typed} onChange={(e) => setTyped(e.target.value)} aria-label="Type a request" />
+                <button type="submit" className="groww-btn-primary px-3" aria-label="Send"><Send className="w-4 h-4" /></button>
+              </form>
+            )}
+            <div className="flex items-center gap-4">
+              <button className="w-12 h-12 rounded-full btn-ghost flex items-center justify-center" onClick={() => setTyping(!typing)} aria-label="Type instead" title="Type instead">
+                <Keyboard className="w-5 h-5" />
+              </button>
+              <button
+                className={`w-14 h-14 rounded-full flex items-center justify-center ${phase === 'paused' ? 'bg-[var(--brand)] text-[#04110D]' : 'btn-ghost'}`}
+                onClick={pause}
+                aria-label={phase === 'paused' ? 'Resume listening' : 'Pause'}
+                title={phase === 'paused' ? 'Resume listening' : 'Pause'}
+              >
+                {phase === 'paused' ? <Mic className="w-6 h-6" /> : <MicOff className="w-6 h-6" />}
+              </button>
+              <button className="w-12 h-12 rounded-full bg-[var(--down)] text-white flex items-center justify-center" onClick={close} aria-label="End voice session" title="End (Esc)">
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+            <p className="text-[10px] text-[var(--text-muted)] text-center">Hands-free: speak, pause, and VITTIYA answers and acts. Say “bye” to end. Paper trades use virtual money only.</p>
+          </div>
         </div>
       )}
-      <button
-        onClick={() => (listening ? stopRef.current() : supported ? startListening() : setOpen(!open))}
-        className={`fixed bottom-5 left-4 sm:left-5 z-50 w-14 h-14 rounded-full flex items-center justify-center shadow-lg transition-transform hover:scale-105 ${listening ? 'bg-[var(--down)] text-white pulse-glow' : 'bg-[var(--brand)] text-[#04110D]'}`}
-        aria-label={listening ? 'Stop listening' : 'Start voice assistant'}
-        title={supported ? (listening ? 'Listening… tap to stop' : 'Voice assistant (Alt+V)') : 'Voice assistant (type commands; voice needs Chrome, Edge or Safari)'}
-      >
-        {listening ? <Square className="w-5 h-5" /> : supported ? <Mic className="w-6 h-6" /> : <MicOff className="w-6 h-6" />}
-      </button>
+      {!open && (
+        <button
+          onClick={start}
+          className="fixed bottom-5 left-4 sm:left-5 z-50 h-14 pl-2.5 pr-2.5 sm:pr-5 rounded-full flex items-center gap-2 shadow-lg transition-transform hover:scale-105 voice-launch text-white font-semibold text-sm"
+          aria-label="Talk to VITTIYA"
+          title="Talk to VITTIYA (Alt+V)"
+        >
+          <span className="w-9 h-9 rounded-full bg-white/20 flex items-center justify-center"><Mic className="w-5 h-5" /></span>
+          <span className="hidden sm:inline">Talk to VITTIYA</span>
+        </button>
+      )}
     </>
   );
 };

@@ -344,7 +344,17 @@ export interface ChatReply {
   elapsed?: number;
   model?: string;
   notice?: string;
+  actions?: AppAction[];
 }
+
+/** Something the agent asked the app to do on the user's screen. */
+export type AppAction =
+  | { type: 'open_tab'; tab: string }
+  | { type: 'open_stock'; symbol: string }
+  | { type: 'paper_order'; symbol: string; side: 'BUY' | 'SELL'; qty: number }
+  | { type: 'watchlist'; symbol: string; action: 'add' | 'remove' }
+  | { type: 'run_scenario'; scenario: string }
+  | { type: 'set_theme'; theme: 'dark' | 'light' };
 
 export interface AgentStep { tool: string; label: string; detail: string; ok: boolean; seconds: number }
 
@@ -444,6 +454,27 @@ export const api = {
     post<{ ok: boolean; at: number }>(`/api/history/${encodeURIComponent(code)}`, item),
   clearHistory: (code: string) => del<{ ok: boolean }>(`/api/history/${encodeURIComponent(code)}`),
   paperReview: (paper: unknown) => post<PaperReview>('/api/paper/review', { paper }, 30000),
-  chat: (messages: { role: 'user' | 'assistant'; content: string }[], code?: string) =>
-    post<ChatReply>('/api/chat', { messages, code }, 65000)
+  chat: (messages: { role: 'user' | 'assistant'; content: string }[], code?: string, voice = false) =>
+    post<ChatReply>('/api/chat', { messages, code, voice }, 65000),
+  /** Speech to text (server-side Whisper). */
+  transcribe: async (audio: Blob, lang?: string): Promise<string> => {
+    const res = await fetch(`${BASE}/api/voice/transcribe${lang ? `?lang=${lang}` : ''}`, {
+      method: 'POST',
+      body: audio,
+      headers: { 'Content-Type': audio.type || 'audio/webm' }
+    });
+    if (!res.ok) throw new ApiError(res.status, 'Transcription unavailable');
+    return ((await res.json()) as { text: string }).text;
+  },
+  /** Natural text to speech: returns a WAV clip, or throws (429 when the free quota is used up). */
+  speak: async (text: string, voice: string, signal?: AbortSignal): Promise<Blob> => {
+    const res = await fetch(`${BASE}/api/voice/speak`, {
+      method: 'POST',
+      body: JSON.stringify({ text, voice }),
+      headers: { 'Content-Type': 'application/json' },
+      signal
+    });
+    if (!res.ok) throw new ApiError(res.status, 'Voice unavailable');
+    return res.blob();
+  }
 };

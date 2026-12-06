@@ -11,6 +11,7 @@ deterministic router, so quotes, news, IPOs and simulations stay live.
 from __future__ import annotations
 
 import asyncio
+import contextvars
 import json
 import math
 import os
@@ -199,7 +200,41 @@ async def _ipo_feed() -> Dict[str, Any]:
 
 
 HOOKS: Dict[str, Any] = {}  # filled by main.py: overview(), stress(holdings, scenario)
-CONTEXT: Dict[str, Any] = {}  # per-request: the user's sync code
+# Per-request state, isolated between concurrent requests.
+_CODE: contextvars.ContextVar[Optional[str]] = contextvars.ContextVar("code", default=None)
+_ACTIONS: contextvars.ContextVar[Optional[List[Dict[str, Any]]]] = contextvars.ContextVar("actions", default=None)
+
+APP_TOOLS = [
+    {"type": "function", "function": {
+        "name": "app_open_tab",
+        "description": "Open a screen of the VITTIYA app for the user.",
+        "parameters": {"type": "object", "properties": {"tab": {"type": "string", "enum": [
+            "masterDashboard", "dashboard", "allStocks", "news", "causal", "brain", "ipos", "commodities", "currency",
+            "heatmap", "supply", "portfolio", "paper", "calcHub", "chat", "history"]}}, "required": ["tab"]}}},
+    {"type": "function", "function": {
+        "name": "app_open_stock",
+        "description": "Open the live chart and detail page of a stock, index or commodity. Use an NSE symbol like TCS, or AAPL.US for US stocks.",
+        "parameters": {"type": "object", "properties": {"symbol": {"type": "string"}}, "required": ["symbol"]}}},
+    {"type": "function", "function": {
+        "name": "app_paper_order",
+        "description": "Place a buy or sell market order in the user's PAPER TRADING (virtual money practice) account. NSE/BSE stocks only. Only when the user clearly asks to buy or sell; never real trades.",
+        "parameters": {"type": "object", "properties": {"symbol": {"type": "string"}, "side": {"type": "string", "enum": ["BUY", "SELL"]},
+                                                       "qty": {"type": "integer", "minimum": 1}}, "required": ["symbol", "side", "qty"]}}},
+    {"type": "function", "function": {
+        "name": "app_watchlist",
+        "description": "Add or remove a stock from the user's watchlist.",
+        "parameters": {"type": "object", "properties": {"symbol": {"type": "string"}, "action": {"type": "string", "enum": ["add", "remove"]}},
+                       "required": ["symbol", "action"]}}},
+    {"type": "function", "function": {
+        "name": "app_run_scenario",
+        "description": "Open the Causal DAG screen and run a what-if scenario on it (e.g. 'crude oil up 20%').",
+        "parameters": {"type": "object", "properties": {"scenario": {"type": "string"}}, "required": ["scenario"]}}},
+    {"type": "function", "function": {
+        "name": "app_set_theme",
+        "description": "Switch the app between dark and light theme.",
+        "parameters": {"type": "object", "properties": {"theme": {"type": "string", "enum": ["dark", "light"]}}, "required": ["theme"]}}},
+]
+APP_TOOL_NAMES = {t["function"]["name"] for t in APP_TOOLS}
 
 ALLOCATION = {
     # bucket: (conservative, moderate, aggressive) weights in %
@@ -330,8 +365,48 @@ async def search_web(query: str) -> Dict[str, Any]:
     return results
 
 
+async def _app_action(name: str, args: Dict[str, Any]) -> Dict[str, Any]:
+    """App-control tools: validated here, carried out on the user's screen."""
+    actions = _ACTIONS.get()
+    if actions is None:
+        return {"error": "App actions are not available here."}
+    act: Dict[str, Any] = {"type": name.removeprefix("app_"), **args}
+    if name in ("app_open_stock", "app_paper_order", "app_watchlist"):
+        sym = str(args.get("symbol") or "").strip().upper()
+        if not sym:
+            return {"error": "symbol is required"}
+        q = (await market.quotes([sym]))["quotes"].get(sym)
+        if not q:
+            hits = await market.search(sym)
+            if hits:
+                sym = hits[0]["symbol"]
+                q = (await market.quotes([sym]))["quotes"].get(sym)
+        if not q:
+            return {"error": f"No listing found for {args.get('symbol')}"}
+        act["symbol"] = sym
+        if name == "app_paper_order":
+            if not str(q.get("yf_symbol", "")).endswith((".NS", ".BO")):
+                return {"error": "Paper trading supports NSE and BSE stocks only."}
+            qty = int(args.get("qty") or 0)
+            if qty <= 0:
+                return {"error": "qty must be at least 1"}
+            act["qty"] = qty
+            actions.append(act)
+            return {"status": "order sent to the user's paper account; it fills on screen at the live price",
+                    "symbol": sym, "side": args.get("side"), "qty": qty, "indicative_price": q.get("price"),
+                    "indicative_value": round((q.get("price") or 0) * qty, 2), "market_state": q.get("market_state")}
+        actions.append(act)
+        return {"status": "done on screen", "symbol": sym, "price": q.get("price"), "change_pct_str": q.get("change_pct_str")}
+    if name == "app_open_tab" and args.get("tab") not in TABS:
+        return {"error": "unknown tab"}
+    actions.append(act)
+    return {"status": "done on screen"}
+
+
 async def run_tool(name: str, args: Dict[str, Any]) -> Any:
     try:
+        if name in APP_TOOL_NAMES:
+            return await _app_action(name, args)
         if name == "get_quote":
             syms = args.get("symbols") or []
             res = await market.quotes([str(s) for s in syms][:8])
@@ -411,7 +486,7 @@ async def run_tool(name: str, args: Dict[str, Any]) -> Any:
                 "holdings": [{k: h.get(k) for k in ("symbol", "value", "beta", "sector_node", "scenario_move_pct", "scenario_pnl", "error")}
                              for h in r.get("holdings", [])]}
         if name == "get_my_portfolio":
-            code = CONTEXT.get("code")
+            code = _CODE.get()
             if not code or not store.valid_code(code):
                 return {"error": "No saved data for this browser yet."}
             saved = await store.get(code)
@@ -427,7 +502,7 @@ async def run_tool(name: str, args: Dict[str, Any]) -> Any:
             return {"watchlist": data.get("watchlist") or [], "holdings": holdings,
                     "tracked_ipos": data.get("applied_ipos") or [], "sip_plans": data.get("sip_plans") or {}}
         if name == "review_paper_trading":
-            code = CONTEXT.get("code")
+            code = _CODE.get()
             if not code or not store.valid_code(code):
                 return {"error": "No saved paper trading account for this browser yet."}
             saved = await store.get(code)
@@ -508,7 +583,8 @@ def provider() -> Optional[Dict[str, Any]]:
     return None
 
 
-async def _complete(p: Dict[str, Any], messages: List[Dict[str, Any]], use_tools: bool = True) -> Dict[str, Any]:
+async def _complete(p: Dict[str, Any], messages: List[Dict[str, Any]], use_tools: bool = True,
+                    max_tokens: int = 1600) -> Dict[str, Any]:
     errors: List[str] = []
     models = [p["model"], *p.get("backups", [])]
     if p.get("backups"):
@@ -516,9 +592,9 @@ async def _complete(p: Dict[str, Any], messages: List[Dict[str, Any]], use_tools
         if ids:
             models = [m for m in models if m in ids] or models
     for model in models:
-        body: Dict[str, Any] = {"model": model, "messages": messages, "temperature": 0.2, "max_tokens": 1600}
+        body: Dict[str, Any] = {"model": model, "messages": messages, "temperature": 0.2, "max_tokens": max_tokens}
         if use_tools:
-            body["tools"] = TOOLS
+            body["tools"] = TOOLS + APP_TOOLS
             body["tool_choice"] = "auto"
         r = await market.client().post(f"{p['base']}/chat/completions", json=body,
                                        headers={"Authorization": f"Bearer {p['key']}"}, timeout=25)
@@ -577,7 +653,9 @@ STEP_LABELS = {
     "get_news": "Read and scored the latest news", "run_causal_simulation": "Ran the causal engine", "get_ipos": "Checked the IPO feed",
     "calculate": "Did the calculation", "search_web": "Searched reference and news sources", "market_overview": "Read the market overview",
     "screen_stocks": "Screened the full stock list", "compare_stocks": "Compared the stocks", "stress_test_portfolio": "Stress-tested the portfolio",
-    "get_my_portfolio": "Read your saved portfolio", "plan_allocation": "Built an allocation plan", "review_paper_trading": "Reviewed your paper trades",
+    "get_my_portfolio": "Read your saved portfolio", "app_open_tab": "Opened a screen", "app_open_stock": "Opened the stock",
+    "app_paper_order": "Sent a paper order", "app_watchlist": "Updated your watchlist", "app_run_scenario": "Ran the scenario",
+    "app_set_theme": "Changed the theme", "plan_allocation": "Built an allocation plan", "review_paper_trading": "Reviewed your paper trades",
 }
 TIME_BUDGET = 42  # seconds; the platform allows 60 per request
 MAX_STEPS = 6
@@ -592,18 +670,29 @@ def _brief(args: Dict[str, Any]) -> str:
     return "; ".join(parts)[:120]
 
 
-async def chat(messages: List[Dict[str, str]], code: Optional[str] = None) -> Dict[str, Any]:
+VOICE_PROMPT = """
+VOICE MODE: the user is talking to you and hears your reply through a speaker, like a phone voice assistant.
+- Act, do not describe: when the user asks you to open, show, buy, sell, add, switch or run something, call the app_ tools to do it.
+- Reply in 1 to 3 short spoken sentences (under 60 words), warm and natural. No lists, tables, links, markdown, symbols or "Sources" section; say numbers the way people speak them ("2,546 rupees", "up 1.8 percent").
+- Do not add a TAB line or a disclaimer unless you give an opinion about buying or selling real stocks; paper trades are practice and need none."""
+
+
+async def chat(messages: List[Dict[str, str]], code: Optional[str] = None, voice: bool = False) -> Dict[str, Any]:
     history = [{"role": m["role"], "content": str(m["content"])[:4000]}
                for m in messages[-12:] if m.get("role") in ("user", "assistant") and m.get("content")]
     if not history or history[-1]["role"] != "user":
         return {"reply": "Ask me anything about markets, a stock, IPOs or a macro scenario.", "tools_used": []}
-    CONTEXT["code"] = code
+    _CODE.set(code)
+    actions: List[Dict[str, Any]] = []
+    _ACTIONS.set(actions)
     p = provider()
     if not p:
         return await fallback(history[-1]["content"])
 
     started = time.time()
-    convo: List[Dict[str, Any]] = [{"role": "system", "content": SYSTEM_PROMPT}, *history]
+    system = SYSTEM_PROMPT + (VOICE_PROMPT if voice else
+                              "\n- You can also operate the app with the app_ tools (open screens, open a stock, paper orders, watchlist, scenarios, theme) when the user asks you to do something.")
+    convo: List[Dict[str, Any]] = [{"role": "system", "content": system}, *history]
     used: List[str] = []
     steps: List[Dict[str, Any]] = []
     titles: Dict[str, str] = {}
@@ -613,7 +702,8 @@ async def chat(messages: List[Dict[str, str]], code: Optional[str] = None) -> Di
         text = _name_links(text, titles)
         return {"reply": text, "tab": tab, "tabName": TABS.get(tab) if tab else None, "tools_used": used,
                 "steps": steps, "elapsed": round(time.time() - started, 1),
-                "model": f"{p['name']}:{p.get('used_model', p['model'])}", "models_skipped": p.get("skipped", [])}
+                "model": f"{p['name']}:{p.get('used_model', p['model'])}", "models_skipped": p.get("skipped", []),
+                "actions": actions}
 
     async def call(c: Dict[str, Any]):
         fn = c["function"]["name"]
@@ -633,7 +723,7 @@ async def chat(messages: List[Dict[str, str]], code: Optional[str] = None) -> Di
         for _ in range(MAX_STEPS):
             if time.time() - started > TIME_BUDGET:
                 break
-            msg = await _complete(p, convo)
+            msg = await _complete(p, convo, max_tokens=500 if voice else 1600)
             calls = (msg.get("tool_calls") or [])[:5]
             if not calls:
                 return done(msg)
@@ -649,6 +739,7 @@ async def chat(messages: List[Dict[str, str]], code: Optional[str] = None) -> Di
         res = await fallback(history[-1]["content"])
         res["steps"] = steps
         res["notice"] = f"Language model busy ({str(e)[:80]}); answered from live tools."
+        res["actions"] = actions
         return res
 
 

@@ -22,6 +22,7 @@ import news
 import paper
 import store
 import universe
+import voice
 from symbols import COMMODITIES, COUNTRY_INDICES, FX_PAIRS, NIFTY50, TICKER_STRIP
 
 app = FastAPI(title="VITTIYA API", version="2.0.0",
@@ -54,7 +55,7 @@ _CDN_TTL = [
     ("/api/stock/", 30),
 ]
 _CDN_DEFAULT = 15
-_NO_CDN = ("/api/state/", "/api/paper/", "/api/history/", "/api/health", "/api/chat", "/api/simulate", "/api/portfolio/")
+_NO_CDN = ("/api/state/", "/api/paper/", "/api/voice/", "/api/history/", "/api/health", "/api/chat", "/api/simulate", "/api/portfolio/")
 
 
 @app.middleware("http")
@@ -430,12 +431,13 @@ class ChatMessage(BaseModel):
 class ChatRequest(BaseModel):
     messages: List[ChatMessage] = Field(..., max_length=30)
     code: Optional[str] = None
+    voice: bool = False
 
 
 @app.post("/api/chat")
 async def chat_endpoint(req: ChatRequest, request: Request):
     _limit(request, "chat", 15)
-    return await assistant.chat([m.model_dump() for m in req.messages], req.code)
+    return await assistant.chat([m.model_dump() for m in req.messages], req.code, req.voice)
 
 
 assistant.HOOKS.update(overview=overview, stress=stress_core)
@@ -446,6 +448,33 @@ assistant.HOOKS.update(overview=overview, stress=stress_core)
 # ---------------------------------------------------------------------------
 class StateBody(BaseModel):
     data: Dict[str, Any]
+
+
+@app.post("/api/voice/transcribe")
+async def voice_transcribe(request: Request, lang: Optional[str] = None):
+    """Speech to text: the request body is the raw recording (webm, ogg, mp4 or wav)."""
+    _limit(request, "stt", 30)
+    try:
+        text = await voice.transcribe(await request.body(), request.headers.get("content-type", "audio/webm"), lang)
+    except voice.VoiceError as e:
+        raise HTTPException(e.status, str(e))
+    return {"text": text}
+
+
+class SpeakBody(BaseModel):
+    text: str = Field(..., min_length=1, max_length=400)
+    voice: str = "hannah"
+
+
+@app.post("/api/voice/speak")
+async def voice_speak(body: SpeakBody, request: Request):
+    """Natural text to speech (WAV), one sentence or short phrase per call."""
+    _limit(request, "tts", 40)
+    try:
+        audio = await voice.speak(body.text, body.voice)
+    except voice.VoiceError as e:
+        raise HTTPException(e.status, str(e))
+    return Response(content=audio, media_type="audio/wav", headers={"Cache-Control": "no-store"})
 
 
 class PaperBody(BaseModel):

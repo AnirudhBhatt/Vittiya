@@ -151,6 +151,12 @@ export function App() {
     setActiveTab('causal');
   }, []);
 
+  // What the agent can do on screen (voice and chat).
+  const handlers = useMemo(
+    () => ({ navigate, selectStock, setTheme: (t: 'dark' | 'light') => setTheme(t), simulate: simulateHeadline }),
+    [navigate, selectStock, simulateHeadline]
+  );
+
   const sources = useMemo(() => {
     const counts: Record<string, number> = {};
     news.data?.items.forEach((i) => (counts[i.source] = (counts[i.source] ?? 0) + 1));
@@ -242,7 +248,7 @@ export function App() {
           {activeTab === 'portfolio' && <PortfolioStressTester onSelectStock={selectStock} />}
           {activeTab === 'paper' && <PaperTrading onSelectStock={selectStock} onNavigateTab={navigate} />}
           {activeTab === 'calcHub' && <FinancialCalculatorsHub />}
-          {activeTab === 'chat' && <AIChatAssistant onNavigateTab={navigate} onSelectStock={selectStock} />}
+          {activeTab === 'chat' && <AIChatAssistant onNavigateTab={navigate} onSelectStock={selectStock} handlers={handlers} />}
           {activeTab === 'history' && <MyHistory onNavigateTab={navigate} onSelectStock={selectStock} />}
           </Suspense>
         </main>
@@ -295,7 +301,7 @@ export function App() {
         )}
       </div>
 
-      <VoiceAssistant onNavigateTab={navigate} onSelectStock={selectStock} onSetTheme={setTheme} news={news.data?.items ?? []} />
+      <VoiceAssistant handlers={handlers} />
 
       <footer className="border-t border-[var(--border-color)] py-5 px-6 text-[11px] text-[var(--text-muted)]">
         <div className="max-w-[1800px] mx-auto flex flex-col sm:flex-row justify-between gap-2">

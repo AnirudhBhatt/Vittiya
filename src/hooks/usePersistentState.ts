@@ -12,6 +12,22 @@ export function usePersistentState<T>(key: string, initial: T) {
     }
   });
 
+  // Another part of the app (for example a voice command) changed this key.
+  useEffect(() => {
+    const onChange = (e: Event) => {
+      const d = (e as CustomEvent<{ key: string }>).detail;
+      if (d?.key !== key) return;
+      try {
+        const raw = localStorage.getItem(key);
+        if (raw) setValue(JSON.parse(raw) as T);
+      } catch {
+        /* ignore unreadable values */
+      }
+    };
+    window.addEventListener('vittiya-store', onChange);
+    return () => window.removeEventListener('vittiya-store', onChange);
+  }, [key]);
+
   const first = useRef(true);
   useEffect(() => {
     try {

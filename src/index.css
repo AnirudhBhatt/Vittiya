@@ -283,3 +283,48 @@ code {
     transition-duration: 0.01ms !important;
   }
 }
+
+/* Live voice assistant */
+.voice-backdrop {
+  background: radial-gradient(120% 80% at 50% 40%, rgba(0, 208, 156, 0.10), transparent 60%), rgba(6, 9, 18, 0.94);
+  backdrop-filter: blur(18px);
+}
+.light-theme .voice-backdrop {
+  background: radial-gradient(120% 80% at 50% 40%, rgba(0, 208, 156, 0.14), transparent 60%), rgba(243, 245, 249, 0.95);
+}
+.voice-launch {
+  background: linear-gradient(135deg, #00d09c, #3b82f6 55%, #a855f7);
+}
+.voice-orb {
+  position: absolute;
+  inset: 0;
+  border-radius: 9999px;
+  background: radial-gradient(circle at 35% 30%, #7ff3d4, #00d09c 35%, #0b7f8f 70%, #0b2a3a);
+  box-shadow: 0 0 60px rgba(0, 208, 156, 0.45), inset 0 0 40px rgba(255, 255, 255, 0.15);
+  transition: transform 90ms linear, filter 300ms ease;
+  animation: orbBreathe 3.2s ease-in-out infinite;
+}
+.voice-orb-speak {
+  background: radial-gradient(circle at 35% 30%, #c7d2fe, #6366f1 35%, #a855f7 70%, #1e1b4b);
+  box-shadow: 0 0 70px rgba(139, 92, 246, 0.55), inset 0 0 40px rgba(255, 255, 255, 0.18);
+  animation: none;
+}
+.voice-orb-think {
+  background: conic-gradient(from 0deg, #00d09c, #3b82f6, #a855f7, #f472b6, #00d09c);
+  box-shadow: 0 0 60px rgba(59, 130, 246, 0.5);
+  animation: orbSpin 1.6s linear infinite;
+}
+.voice-orb-paused {
+  filter: grayscale(0.85) brightness(0.7);
+  animation: none;
+}
+@keyframes orbBreathe {
+  0%, 100% { filter: brightness(1); }
+  50% { filter: brightness(1.15); }
+}
+@keyframes orbSpin {
+  to { rotate: 360deg; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .voice-orb, .voice-orb-think { animation: none; }
+}

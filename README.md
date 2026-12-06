@@ -40,7 +40,7 @@ VITTIYA is a web terminal for Indian and global markets. It combines live prices
 | **My History** | Your own activity saved to the database: scenarios run, stress tests, questions asked, tracked IPOs, watchlist, holdings and SIP plans, with a private sync code to restore them on another device. |
 | **Calculators** | SIP, FD, lumpsum, SWP, mutual fund CAGR, SSY, income tax (old vs new), PPF, EPF, RD, EMI, GST and XIRR. |
 | **Assistant** | The VITTIYA Agent: plans, calls live tools in parallel (quotes, stock stats, screener, comparison, news, web reference, causal simulation, IPOs, stress test, allocation, your saved data and paper trades, calculations), cross-checks and answers with sources and a link to the right screen. Questions can be dictated and replies read aloud. |
-| **Voice assistant** | Mic button on every screen (or `Alt + V`): speak commands such as "open IPOs", "price of Reliance", "buy 10 shares of Infosys" (paper account), "how is my paper trading", "read the headlines" or "dark mode", or ask any question and hear the answer. Uses the browser's built-in speech recognition and synthesis (Chrome, Edge, Safari) in English or Hindi. |
+| **Voice assistant (VITTIYA Live)** | Full-screen, hands-free voice mode (button on every screen or `Alt + V`). Speak naturally; it detects when you stop, transcribes with Whisper, and the VITTIYA Agent answers in a natural neural voice while acting on the app: opening screens and stocks, placing paper orders, editing the watchlist, running scenarios or switching theme. Interrupt by tapping the orb, say "bye" to end. Falls back to the browser's own speech engine when the free speech quota is used up. English and Hindi. |
 
 Also included: a live ticker strip with NSE and US session status, `Ctrl/Cmd + K` search across NSE, BSE and US listings, high-impact news alerts, dark and light themes, and a responsive layout for phones. Watchlist, holdings, SIP plans, tracked IPOs and the paper trading account are saved to the database under a private sync code, along with an activity history. Market data is never stored: every quote, chart, headline and IPO figure is fetched live, and anything a source cannot provide is shown as unavailable rather than filled with old or sample values.
 
@@ -68,6 +68,7 @@ React + Vite frontend  ──/api──▶  FastAPI backend  ──▶  Yahoo Fi
 | `symbols.py` | Index, commodity, FX and Nifty 50 symbol maps (for example `MIDCPNIFTY → NIFTY_MID_SELECT.NS`, `BRENT → BZ=F`) |
 | `news.py` | Feed ingestion, deduplication (URL and title similarity), sentiment lexicon, categorisation, ripple effects |
 | `causal.py` | Weighted causal DAG, trigger parsing, topological propagation, scoring |
+| `voice.py` | Speech to text and natural voice through the Groq API |
 | `paper.py` | Paper trading review: FIFO replay, live valuation, benchmark and habit analysis |
 | `universe.py` | Every NSE, BSE and US-listed stock (NSE securities lists, NSE and BSE bhavcopies, NASDAQ Trader symbol directory) |
 | `ipo.py` | Live IPO and GMP feed (shown as unavailable when the source is down) |
@@ -100,6 +101,7 @@ React + Vite frontend  ──/api──▶  FastAPI backend  ──▶  Yahoo Fi
 | GET | `/api/causal/graph`, `/api/causal/live` | Graph definition and headline scenarios |
 | POST | `/api/portfolio/stress` | Portfolio stress test |
 | POST | `/api/chat` | Assistant |
+| POST | `/api/voice/transcribe`, `/api/voice/speak` | Speech to text (Whisper) and natural text to speech (Orpheus) |
 | POST | `/api/paper/review` | Paper trading performance and behaviour report |
 | GET, PUT | `/api/state/{code}` | Saved watchlist, holdings, tracked IPOs and SIP plans |
 | GET, POST, DELETE | `/api/history/{code}` | Activity history |

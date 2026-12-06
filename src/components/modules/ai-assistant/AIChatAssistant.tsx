@@ -1,7 +1,9 @@
 import { getSyncCode, logHistory } from '../../../lib/sync';
 import React, { useEffect, useRef, useState } from 'react';
 import { ArrowRight, Bot, CheckCircle2, ChevronDown, Loader2, Mic, RefreshCw, Send, Square, User, Volume2, VolumeX, Wrench, XCircle } from 'lucide-react';
-import { canListen, canSpeak, listen, speak, stopSpeaking } from '../../../lib/speech';
+import { canListen, listen, stopSpeaking } from '../../../lib/speech';
+import { runActions, type AppHandlers } from '../../../lib/appActions';
+import { Speaker } from '../../../lib/voice';
 import { api, type AgentStep } from '../../../services/api';
 import { useApi } from '../../../hooks/useApi';
 import { usePersistentState } from '../../../hooks/usePersistentState';
@@ -48,6 +50,7 @@ const AgentTrace: React.FC<{ steps: AgentStep[]; elapsed?: number }> = ({ steps,
 interface Props {
   onNavigateTab: (tab: string) => void;
   onSelectStock: (symbol: string) => void;
+  handlers?: AppHandlers;
 }
 
 const SUGGESTIONS = [
@@ -177,7 +180,8 @@ function Markdown({ text }: { text: string }) {
   return <div className="prose-chat">{blocks}</div>;
 }
 
-export const AIChatAssistant: React.FC<Props> = ({ onNavigateTab, onSelectStock }) => {
+export const AIChatAssistant: React.FC<Props> = ({ onNavigateTab, onSelectStock, handlers }) => {
+  const speaker = useRef(new Speaker());
   const [messages, setMessages] = usePersistentState<ChatMessage[]>('vittiya_chat', [WELCOME]);
   const [input, setInput] = useState('');
   const [busy, setBusy] = useState(false);
@@ -199,11 +203,11 @@ export const AIChatAssistant: React.FC<Props> = ({ onNavigateTab, onSelectStock 
   const [dictating, setDictating] = useState(false);
   const stopDictation = useRef<() => void>(() => undefined);
   const viaVoice = useRef(false);
-  useEffect(() => () => stopSpeaking(), []);
+  useEffect(() => () => { speaker.current.stop(); stopSpeaking(); }, []);
 
   const dictate = () => {
     if (dictating) return stopDictation.current();
-    stopSpeaking();
+    speaker.current.stop();
     setDictating(true);
     stopDictation.current = listen({
       lang: localStorage.getItem('vittiya_voice_lang') || 'en-IN',
@@ -245,8 +249,24 @@ export const AIChatAssistant: React.FC<Props> = ({ onNavigateTab, onSelectStock 
           notice: res.notice
         }
       ]);
-      if (speakReplies || viaVoice.current) speak(res.reply, { lang: localStorage.getItem('vittiya_voice_lang') || 'en-IN' });
+      if (speakReplies || viaVoice.current) {
+        speaker.current.voice = localStorage.getItem('vittiya_voice_name') || 'hannah';
+        speaker.current.lang = localStorage.getItem('vittiya_voice_lang') || 'en-IN';
+        void speaker.current.speak(res.reply.split(/\n\s*Sources and further reading:/i)[0]);
+      }
       viaVoice.current = false;
+      if (handlers && res.actions?.length) {
+        // Do in-place actions first (orders, watchlist, theme); screen changes last, since they leave this tab.
+        const moves = new Set(['open_tab', 'open_stock', 'run_scenario']);
+        const results = await runActions(res.actions.filter((a) => !moves.has(a.type)), handlers);
+        if (results.length) {
+          setMessages((prev) => [
+            ...prev,
+            { id: `x-${Date.now()}`, role: 'assistant', content: results.map((r) => `${r.ok ? '✓' : '✗'} ${r.text}`).join('\n'), time: Date.now(), error: results.some((r) => !r.ok) }
+          ]);
+        }
+        void runActions(res.actions.filter((a) => moves.has(a.type)), handlers);
+      }
     } catch (e) {
       setMessages((prev) => [
         ...prev,
@@ -276,8 +296,8 @@ export const AIChatAssistant: React.FC<Props> = ({ onNavigateTab, onSelectStock 
             </p>
           </div>
         </div>
-        {canSpeak() && (
-          <button onClick={() => { if (speakReplies) stopSpeaking(); setSpeakReplies(!speakReplies); }} className="btn-ghost text-xs flex items-center gap-1.5" aria-pressed={speakReplies} title="Read replies aloud">
+        {'speechSynthesis' in window && (
+          <button onClick={() => { if (speakReplies) speaker.current.stop(); setSpeakReplies(!speakReplies); }} className="btn-ghost text-xs flex items-center gap-1.5" aria-pressed={speakReplies} title="Read replies aloud">
             {speakReplies ? <Volume2 className="w-3.5 h-3.5" /> : <VolumeX className="w-3.5 h-3.5" />} {speakReplies ? 'Voice on' : 'Voice off'}
           </button>
         )}
