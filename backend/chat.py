@@ -53,7 +53,7 @@ Rules:
 - For prices, IPOs, scenarios, portfolios or arithmetic, always use tools. Never invent numbers; if a tool fails, say the data is unavailable.
 - For current events or facts that may have changed, use get_news and/or search_web first. For stable general knowledge you may answer directly.
 - If the user mentions their own watchlist, holdings, portfolio or tracked IPOs, call get_my_portfolio.
-- For "how should I invest / diversify X" questions: ask nothing back unless essential; assume a moderate risk profile and a 5+ year horizon unless the user says otherwise, call plan_allocation, then use screen_stocks or market_overview to give concrete, current examples per bucket, and state the assumptions.
+- For "how should I invest / diversify X" questions: ask nothing back unless essential; assume a moderate risk profile and a 5+ year horizon unless the user says otherwise, call plan_allocation (it already returns live example stocks for the equity buckets and benchmark levels), and state the assumptions. Use example stocks only in the equity buckets they were returned for; debt, gold, international and cash buckets get a fund category, never a stock.
 - Quote prices with the right currency symbol (₹ for INR, $ for USD) and mention whether the market is OPEN or CLOSED.
 - Structure: start with a 1-2 sentence direct answer, then the details in short paragraphs or bullets, then "Next steps" when useful. About 250 words unless the user asks for depth.
 - Format with short paragraphs, bullet lists, **bold** and links written as [title](url). Use a small markdown table only to compare 2-5 items side by side. Never use headings.
@@ -247,6 +247,50 @@ def plan_allocation(amount: float, risk: str, horizon: float, monthly: bool = Fa
     }
 
 
+INDEX_LISTS = {"large": "https://niftyindices.com/IndexConstituent/ind_nifty50list.csv",
+               "mid": "https://niftyindices.com/IndexConstituent/ind_niftymidcap150list.csv"}
+_index_cache: Dict[str, Any] = {}
+
+
+async def _index_members(kind: str) -> set:
+    hit = _index_cache.get(kind)
+    if hit and time.time() - hit[0] < 86400:
+        return hit[1]
+    r = await market.client().get(INDEX_LISTS[kind], headers={"User-Agent": "Mozilla/5.0"}, timeout=12)
+    r.raise_for_status()
+    members = {row.split(",")[2].strip() for row in r.text.splitlines()[1:] if row.count(",") >= 3}
+    _index_cache[kind] = (time.time(), members)
+    return members
+
+
+async def allocation_examples() -> Dict[str, Any]:
+    """Live context for each bucket: the most traded index members (one per industry) and benchmark levels."""
+    data = await universe.listing(market="india", exchange="NSE", sort="turnover", size=2000)
+    out: Dict[str, Any] = {"session_date": data.get("session_date")}
+    for kind, label in (("large", "large_cap_examples_from_nifty_50"), ("mid", "mid_cap_examples_from_nifty_midcap_150")):
+        try:
+            members = await _index_members(kind)
+        except Exception:
+            continue
+        picks, seen = [], set()
+        for i in data["items"]:
+            if i["symbol"] in members and i.get("industry") not in seen:
+                seen.add(i.get("industry"))
+                last = i.get("last") or {}
+                picks.append({"symbol": i["symbol"], "name": i["name"], "industry": i.get("industry"),
+                              "close": last.get("close"), "change_pct": last.get("change_pct")})
+            if len(picks) == 5:
+                break
+        out[label] = picks
+    bench = (await market.quotes(["NIFTY", "SP500", "GOLD"]))["quotes"]
+    out["benchmarks"] = {k: _slim_quote(v) for k, v in bench.items()}
+    out["note"] = ("Examples are the most traded index members on the last session, one per industry, shown for illustration. "
+                   "Debt, gold, international and cash buckets are best held through funds of that category.")
+    out["sources"] = [{"title": "Nifty 50 constituents (NSE Indices)", "url": "https://www.niftyindices.com/indices/equity/broad-based-indices/nifty--50"},
+                      {"title": "Nifty Midcap 150 constituents (NSE Indices)", "url": "https://www.niftyindices.com/indices/equity/broad-based-indices/niftymidcap150"}]
+    return out
+
+
 WIKI_API = "https://en.wikipedia.org/w/api.php"
 
 
@@ -376,8 +420,15 @@ async def run_tool(name: str, args: Dict[str, Any]) -> Any:
             return {"watchlist": data.get("watchlist") or [], "holdings": holdings,
                     "tracked_ipos": data.get("applied_ipos") or [], "sip_plans": data.get("sip_plans") or {}}
         if name == "plan_allocation":
-            return plan_allocation(float(args.get("amount") or 0), str(args.get("risk") or "moderate"),
+            plan = plan_allocation(float(args.get("amount") or 0), str(args.get("risk") or "moderate"),
                                    float(args.get("horizon_years") or 5), bool(args.get("monthly")))
+            try:
+                ex = await asyncio.wait_for(allocation_examples(), timeout=10)
+                plan["sources"] = ex.pop("sources") + plan["sources"]
+                plan["live_examples"] = ex
+            except Exception:
+                pass
+            return plan
         if name == "search_web":
             return await search_web(str(args.get("query") or ""))
         if name == "run_causal_simulation":
@@ -457,6 +508,7 @@ async def _complete(p: Dict[str, Any], messages: List[Dict[str, Any]], use_tools
             p["used_model"] = model
             return r.json()["choices"][0]["message"]
         errors.append(f"{model.split('/')[-1]} {r.status_code}")
+        p.setdefault("skipped", []).append(f"{model.split('/')[-1]} {r.status_code}")
         if r.status_code in (400, 401, 403):
             break
     raise RuntimeError("models busy: " + ", ".join(errors))
@@ -543,7 +595,7 @@ async def chat(messages: List[Dict[str, str]], code: Optional[str] = None) -> Di
         text = _name_links(text, titles)
         return {"reply": text, "tab": tab, "tabName": TABS.get(tab) if tab else None, "tools_used": used,
                 "steps": steps, "elapsed": round(time.time() - started, 1),
-                "model": f"{p['name']}:{p.get('used_model', p['model'])}"}
+                "model": f"{p['name']}:{p.get('used_model', p['model'])}", "models_skipped": p.get("skipped", [])}
 
     async def call(c: Dict[str, Any]):
         fn = c["function"]["name"]
