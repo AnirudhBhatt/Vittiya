@@ -24,6 +24,7 @@ import ipo
 import market
 import news
 import paper
+import screens
 import store
 import universe
 from symbols import to_yahoo
@@ -32,14 +33,14 @@ TABS = {
     "masterDashboard": "Master Dashboard", "brain": "AI Causal Brain", "dashboard": "Explore Stocks",
     "stockDetail": "Stock Detail", "calcHub": "Calculators Hub", "causal": "Causal DAG Visualizer",
     "ipos": "IPOs Hub", "news": "Sector News", "commodities": "Commodities", "currency": "FX & Currency",
-    "heatmap": "Global Risk Heatmap", "supply": "Supply Chain", "portfolio": "Portfolio Stress", "chat": "AI Assistant",
-    "allStocks": "All Stocks", "paper": "Paper Trading", "history": "My History",
+    "heatmap": "Market Heatmap", "supply": "Supply Chain", "portfolio": "Portfolio Stress", "chat": "AI Assistant",
+    "allStocks": "All Stocks", "paper": "Paper Trading", "history": "My History", "screens": "Technical Screens",
 }
 
 PROJECT_BRIEF = """About VITTIYA (answer questions about the project from this):
 - VITTIYA is an economic intelligence terminal for Indian and global markets, built as a B.Tech CSE (Full Stack Development) major project.
 - Team: Anirudh Bhatt (system architect, causal graph engine), Himanshu Kadyan (full stack and market data), Ishita Pradhan (UI/UX and design system), Pranav Rai (data analytics and risk modelling). Mentor: Dr. Adeeb Mansoor Ansari.
-- Modules: Dashboard, Explore Stocks, Stock detail (charts 1D-5Y, SMA/RSI, SIP planner), News Radar (live feeds, sentiment, 1st/2nd/3rd-order effects), Causal DAG (type a scenario, see sector and stock impacts), Causal Brain (today's headlines run through the engine), IPOs (live IPO and GMP data from IPO Guru), Commodities, FX & Currency, Global Markets Map, Supply Chain, Portfolio Stress Test, My History (activity saved to Postgres under a private sync code), Calculators (SIP, FD, SWP, tax, PPF, EPF, EMI, GST, XIRR and more) and the VITTIYA Agent, an autonomous research agent that plans, calls live data tools in parallel, cross-checks and answers with sources.
+- Modules: Dashboard, Explore Stocks, Stock detail (charts 1D-5Y, SMA/RSI, SIP planner), News Radar (live feeds, sentiment, 1st/2nd/3rd-order effects), Causal DAG (type a scenario, see sector and stock impacts), Causal Brain (today's headlines run through the engine), IPOs (live IPO and GMP data from IPO Guru), Commodities, FX & Currency, Market Heatmap (sector treemap of index stocks plus world markets), Technical Screens (RSI, MACD, breakouts, 52-week highs and lows, volume shockers), Paper Trading, Supply Chain, Portfolio Stress Test, My History (activity saved to Postgres under a private sync code), Calculators (SIP, FD, SWP, tax, PPF, EPF, EMI, GST, XIRR and more) and the VITTIYA Agent, an autonomous research agent that plans, calls live data tools in parallel, cross-checks and answers with sources.
 - Stack: React 19 + TypeScript + Vite + Tailwind frontend; FastAPI (Python) backend; Yahoo Finance for quotes and candles; RSS feeds (Economic Times, Moneycontrol, Mint, NDTV Profit, Google News) for news; Neon Postgres for user data; deployed free on Vercel at https://vittiya.vercel.app.
 - Causal engine: triggers are parsed from text, shocks propagate through a weighted graph in topological order with elasticities, lags and 0.85 damping per hop; sector score = 100 x tanh(x/3); confidence starts at 0.92^hops and moves +/-0.04 when live prices confirm or contradict."""
 
@@ -116,6 +117,12 @@ TOOLS = [
             "sort": {"type": "string", "enum": ["turnover", "change", "volume", "price", "symbol"]},
             "order": {"type": "string", "enum": ["desc", "asc"]},
             "limit": {"type": "integer", "description": "1-15"}}}}},
+    {"type": "function", "function": {
+        "name": "technical_screen",
+        "description": "Live technical screens over Nifty 50, Next 50 and Midcap 150 stocks from daily candles: RSI oversold/overbought, MACD crosses, 20-day breakouts/breakdowns, 52-week highs/lows, volume shockers, golden/death crosses. Use for 'oversold stocks', 'breakouts today', 'stocks at 52-week high', 'unusual volume'.",
+        "parameters": {"type": "object", "properties": {
+            "screen": {"type": "string", "enum": ["breakout_20d", "breakdown_20d", "macd_bull", "macd_bear", "rsi_oversold", "rsi_overbought", "high_52w", "low_52w", "volume_shockers", "golden_cross", "death_cross"]},
+            "limit": {"type": "integer", "description": "1-15"}}, "required": ["screen"]}}},
     {"type": "function", "function": {
         "name": "compare_stocks",
         "description": "Side-by-side stats for 2-5 instruments: price, 1W-1Y returns, volatility, 52-week range, distance from 52-week high.",
@@ -210,7 +217,7 @@ APP_TOOLS = [
         "description": "Open a screen of the VITTIYA app for the user.",
         "parameters": {"type": "object", "properties": {"tab": {"type": "string", "enum": [
             "masterDashboard", "dashboard", "allStocks", "news", "causal", "brain", "ipos", "commodities", "currency",
-            "heatmap", "supply", "portfolio", "paper", "calcHub", "chat", "history"]}}, "required": ["tab"]}}},
+            "heatmap", "screens", "supply", "portfolio", "paper", "calcHub", "chat", "history"]}}, "required": ["tab"]}}},
     {"type": "function", "function": {
         "name": "app_open_stock",
         "description": "Open the live chart and detail page of a stock, index or commodity. Use an NSE symbol like TCS, or AAPL.US for US stocks.",
@@ -532,6 +539,8 @@ async def run_tool(name: str, args: Dict[str, Any]) -> Any:
             return {"summary": r["summary"], "scores": r["scores"],
                     "winners": [(s["label"], s["impact"]) for s in r["winners"]],
                     "losers": [(s["label"], s["impact"]) for s in r["losers"]]}
+        if name == "technical_screen":
+            return await screens.run(args.get("screen", ""), max(1, min(int(args.get("limit") or 10), 15)))
         if name == "get_ipos":
             data = await _ipo_feed()
             status = (args.get("status") or "all").lower()
@@ -586,7 +595,7 @@ def provider() -> Optional[Dict[str, Any]]:
 ACTION_ASK = re.compile(r"\b(buy|sell|purchase|open|show me|go to|take me|switch|add|remove|delete|run|simulate|navigate|launch|kharid|bech)\b", re.I)
 ACTION_CLAIM = re.compile(r"\b(placed|opened|added|removed|bought|sold|switched|ran|running|done|is now open|have (opened|added|placed))\b", re.I)
 
-VOICE_TOOLS = {"get_quote", "get_news", "market_overview", "screen_stocks", "compare_stocks", "review_paper_trading",
+VOICE_TOOLS = {"technical_screen", "get_quote", "get_news", "market_overview", "screen_stocks", "compare_stocks", "review_paper_trading",
                "run_causal_simulation", "get_ipos", "search_web", "plan_allocation", "calculate", "get_my_portfolio"}
 
 
@@ -683,7 +692,7 @@ STEP_LABELS = {
     "get_quote": "Fetched live quotes", "get_stock_stats": "Analysed stock statistics", "search_symbol": "Looked up the ticker",
     "get_news": "Read and scored the latest news", "run_causal_simulation": "Ran the causal engine", "get_ipos": "Checked the IPO feed",
     "calculate": "Did the calculation", "search_web": "Searched reference and news sources", "market_overview": "Read the market overview",
-    "screen_stocks": "Screened the full stock list", "compare_stocks": "Compared the stocks", "stress_test_portfolio": "Stress-tested the portfolio",
+    "screen_stocks": "Screened the full stock list", "technical_screen": "Ran the technical screen", "compare_stocks": "Compared the stocks", "stress_test_portfolio": "Stress-tested the portfolio",
     "get_my_portfolio": "Read your saved portfolio", "app_open_tab": "Opened a screen", "app_open_stock": "Opened the stock",
     "app_paper_order": "Sent a paper order", "app_watchlist": "Updated your watchlist", "app_run_scenario": "Ran the scenario",
     "app_set_theme": "Changed the theme", "plan_allocation": "Built an allocation plan", "review_paper_trading": "Reviewed your paper trades",
@@ -865,6 +874,21 @@ async def fallback(q: str) -> Dict[str, Any]:
     if re.search(r"vittiya|this (project|app|website|terminal)|your (team|project)|who (built|made|created|developed)", ql):
         brief = PROJECT_BRIEF.split("\n", 1)[1]
         return {"reply": brief, "tab": None, "tabName": None, "tools_used": used}
+
+    # 4b. Technical screens ("oversold stocks", "breakouts today", "52 week high")
+    tech = [("rsi_oversold", r"oversold"), ("rsi_overbought", r"overbought"), ("breakout_20d", r"breakout"),
+            ("breakdown_20d", r"breakdown"), ("high_52w", r"52.?w(ee)?k.{0,6}high"), ("low_52w", r"52.?w(ee)?k.{0,6}low"),
+            ("volume_shockers", r"volume (shock|spike|surge)|unusual volume"), ("golden_cross", r"golden cross"),
+            ("death_cross", r"death cross"), ("macd_bull", r"macd.{0,20}(above|bull)"), ("macd_bear", r"macd.{0,20}(below|bear)")]
+    hit = next((k for k, pat in tech if re.search(pat, ql)), None)
+    if hit:
+        res = await screens.run(hit, 8)
+        used.append("technical_screen")
+        lines = [f"- **{x['name']}** ({x['symbol']}): ₹{x['price']:,.2f}, {x['change_pct']:+.2f}%, RSI {x['rsi']}" for x in res["stocks"]]
+        body = "\n".join(lines) if lines else "No stocks match this screen right now."
+        return {"reply": f"**{res['screen']}**: {res['rule']} {res['matches']} matches in {res['universe']}:\n{body}\n\n"
+                         "Technical signals describe price behaviour, not value. This is educational analysis, not investment advice.",
+                "tab": "screens", "tabName": TABS["screens"], "tools_used": used}
 
     # 5. Stock ideas ("suggest 5 stocks", "best stocks to buy"): liquid index leaders across sectors, live
     if re.search(r"\b(suggest|recommend|best|top|good|which|some|ideas?|pick|picks)\b", ql) and re.search(r"\b(stocks?|shares?|companies|equities)\b", ql):

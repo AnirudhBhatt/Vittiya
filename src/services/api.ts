@@ -345,6 +345,43 @@ export interface StockHeatmap {
   source: string;
 }
 
+export interface ScreenRow {
+  symbol: string;
+  name: string;
+  sector: string;
+  index: string;
+  price: number;
+  change_pct: number;
+  rsi: number | null;
+  macd: number;
+  macd_signal: number;
+  high_20d: number;
+  low_20d: number;
+  high_52w: number;
+  low_52w: number;
+  volume: number;
+  vol_ratio: number | null;
+  sma50: number | null;
+  sma200: number | null;
+  date: string;
+  closes: number[];
+  screens: string[];
+  market_state?: MarketState;
+}
+
+export interface ScreensData {
+  rows: ScreenRow[];
+  screens: { key: string; title: string; tone: 'bullish' | 'bearish' | 'neutral'; desc: string; count: number }[];
+  scanned: number;
+  universe_size: number;
+  universe: string;
+  as_of: number;
+  stale: boolean;
+  market_state: MarketState;
+  method: string;
+  source: string;
+}
+
 export interface PaperReview {
   as_of: string;
   score: number;
@@ -454,6 +491,7 @@ export const api = {
       countries: Record<string, { symbol: string; price: number; change_pct: number; change_pct_str: string; market_state: MarketState }>;
       as_of: number;
     }>('/api/heatmap'),
+  screens: () => get<ScreensData>('/api/screens'),
   stockHeatmap: (index: string) => get<StockHeatmap>(`/api/heatmap/stocks?index=${encodeURIComponent(index)}`),
   news: (category = 'ALL', scope = 'ALL', limit = 60) =>
     get<NewsFeed>(`/api/news?category=${encodeURIComponent(category)}&scope=${encodeURIComponent(scope)}&limit=${limit}`),

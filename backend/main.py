@@ -21,6 +21,7 @@ import ipo
 import market
 import news
 import paper
+import screens
 import store
 import universe
 import voice
@@ -50,6 +51,7 @@ _CDN_TTL = [
     ("/api/ipos", 21600),
     ("/api/universe", 600),
     ("/api/heatmap/stocks", 45),
+    ("/api/screens", 600),
     ("/api/news", 120),
     ("/api/causal/live", 120),
     ("/api/search", 600),
@@ -233,6 +235,12 @@ async def heatmap():
 async def heatmap_stocks(index: str = "nifty50"):
     """Index constituents grouped by sector with live moves, for the stock heatmap."""
     return await _safe(stock_heatmap.stocks(index), "Stock heatmap")
+
+
+@app.get("/api/screens")
+async def technical_screens():
+    """Technical screens (RSI, MACD, breakouts, 52-week extremes, volume) over Nifty 50, Next 50 and Midcap 150."""
+    return await _safe(screens.scan(), "Technical screens")
 
 
 # ---------------------------------------------------------------------------

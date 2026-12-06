@@ -18,6 +18,7 @@ import {
   Play,
   Radio,
   Rocket,
+  ScanSearch,
   ShieldAlert,
   Sparkles,
   X
@@ -48,6 +49,7 @@ const IPOsHub = lazy(() => import('./components/modules/ipo/IPOsHub').then((m) =
 const CausalBrainHub = lazy(() => import('./components/modules/brain/CausalBrainHub').then((m) => ({ default: m.CausalBrainHub })));
 const AllStocks = lazy(() => import('./components/modules/stocks/AllStocks').then((m) => ({ default: m.AllStocks })));
 const MyHistory = lazy(() => import('./components/modules/history/MyHistory').then((m) => ({ default: m.MyHistory })));
+const TechnicalScreens = lazy(() => import('./components/modules/stocks/TechnicalScreens').then((m) => ({ default: m.TechnicalScreens })));
 const PaperTrading = lazy(() => import('./components/modules/paper/PaperTrading').then((m) => ({ default: m.PaperTrading })));
 const AIChatAssistant = lazy(() => import('./components/modules/ai-assistant/AIChatAssistant').then((m) => ({ default: m.AIChatAssistant })));
 
@@ -61,7 +63,8 @@ const TABS = [
   { key: 'ipos', label: 'IPOs', icon: Rocket },
   { key: 'commodities', label: 'Commodities', icon: Flame },
   { key: 'currency', label: 'FX & Currency', icon: DollarSign },
-  { key: 'heatmap', label: 'Global Heatmap', icon: Globe },
+  { key: 'heatmap', label: 'Heatmap', icon: Globe },
+  { key: 'screens', label: 'Screeners', icon: ScanSearch },
   { key: 'supply', label: 'Supply Chain', icon: Layers },
   { key: 'portfolio', label: 'Portfolio Stress', icon: ShieldAlert },
   { key: 'paper', label: 'Paper Trading', icon: CandlestickChart },
@@ -72,7 +75,7 @@ const TABS = [
 
 type TabKey = (typeof TABS)[number]['key'] | 'stockDetail';
 const TAB_KEYS = new Set<string>([...TABS.map((t) => t.key), 'stockDetail']);
-const TAB_ALIASES: Record<string, TabKey> = { stocks: 'dashboard', calculators: 'calcHub', 'ipo-hub': 'ipos', 'risk-brain': 'brain', 'paper-trading': 'paper', practice: 'paper' };
+const TAB_ALIASES: Record<string, TabKey> = { stocks: 'dashboard', calculators: 'calcHub', 'ipo-hub': 'ipos', 'risk-brain': 'brain', 'paper-trading': 'paper', practice: 'paper', screener: 'screens', scanner: 'screens', technicals: 'screens' };
 
 function readUrl(): { tab: TabKey; symbol: string } {
   const p = new URLSearchParams(window.location.search);
@@ -172,7 +175,7 @@ export function App() {
     [news.data, sourceFilter]
   );
 
-  const showSidebar = activeTab !== 'chat' && activeTab !== 'news' && activeTab !== 'history' && activeTab !== 'paper' && activeTab !== 'heatmap';
+  const showSidebar = activeTab !== 'chat' && activeTab !== 'news' && activeTab !== 'history' && activeTab !== 'paper' && activeTab !== 'heatmap' && activeTab !== 'screens';
 
   return (
     <div className="min-h-screen bg-[var(--bg-primary)] text-[var(--text-primary)] flex flex-col selection:bg-[var(--brand)] selection:text-[#04110D]">
@@ -246,6 +249,7 @@ export function App() {
           {activeTab === 'commodities' && <CommoditiesExchange onSelectSymbol={selectStock} />}
           {activeTab === 'currency' && <CurrencyConverterHub />}
           {activeTab === 'heatmap' && <GlobalHeatmap onSelectSymbol={selectStock} />}
+          {activeTab === 'screens' && <TechnicalScreens onSelectStock={selectStock} />}
           {activeTab === 'supply' && <SupplyChainExplorer onSelectStock={selectStock} />}
           {activeTab === 'portfolio' && <PortfolioStressTester onSelectStock={selectStock} />}
           {activeTab === 'paper' && <PaperTrading onSelectStock={selectStock} onNavigateTab={navigate} />}
