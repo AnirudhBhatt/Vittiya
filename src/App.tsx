@@ -4,6 +4,7 @@ import {
   Bot,
   Brain,
   Calculator,
+  CandlestickChart,
   Database,
   DollarSign,
   Flame,
@@ -22,6 +23,7 @@ import {
   X
 } from 'lucide-react';
 import { HeaderTicker } from './components/common/HeaderTicker';
+import { VoiceAssistant } from './components/common/VoiceAssistant';
 import type { SearchableAsset } from './components/common/GlobalSearchModal';
 import { ExecutiveMasterDashboard } from './components/modules/master/ExecutiveMasterDashboard';
 import { GrowwDashboard } from './components/modules/stocks/GrowwDashboard';
@@ -45,6 +47,7 @@ const IPOsHub = lazy(() => import('./components/modules/ipo/IPOsHub').then((m) =
 const CausalBrainHub = lazy(() => import('./components/modules/brain/CausalBrainHub').then((m) => ({ default: m.CausalBrainHub })));
 const AllStocks = lazy(() => import('./components/modules/stocks/AllStocks').then((m) => ({ default: m.AllStocks })));
 const MyHistory = lazy(() => import('./components/modules/history/MyHistory').then((m) => ({ default: m.MyHistory })));
+const PaperTrading = lazy(() => import('./components/modules/paper/PaperTrading').then((m) => ({ default: m.PaperTrading })));
 const AIChatAssistant = lazy(() => import('./components/modules/ai-assistant/AIChatAssistant').then((m) => ({ default: m.AIChatAssistant })));
 
 const TABS = [
@@ -60,6 +63,7 @@ const TABS = [
   { key: 'heatmap', label: 'Global Heatmap', icon: Globe },
   { key: 'supply', label: 'Supply Chain', icon: Layers },
   { key: 'portfolio', label: 'Portfolio Stress', icon: ShieldAlert },
+  { key: 'paper', label: 'Paper Trading', icon: CandlestickChart },
   { key: 'calcHub', label: 'Calculators', icon: Calculator },
   { key: 'chat', label: 'AI Assistant', icon: Bot },
   { key: 'history', label: 'My History', icon: History }
@@ -67,7 +71,7 @@ const TABS = [
 
 type TabKey = (typeof TABS)[number]['key'] | 'stockDetail';
 const TAB_KEYS = new Set<string>([...TABS.map((t) => t.key), 'stockDetail']);
-const TAB_ALIASES: Record<string, TabKey> = { stocks: 'dashboard', calculators: 'calcHub', 'ipo-hub': 'ipos', 'risk-brain': 'brain' };
+const TAB_ALIASES: Record<string, TabKey> = { stocks: 'dashboard', calculators: 'calcHub', 'ipo-hub': 'ipos', 'risk-brain': 'brain', 'paper-trading': 'paper', practice: 'paper' };
 
 function readUrl(): { tab: TabKey; symbol: string } {
   const p = new URLSearchParams(window.location.search);
@@ -161,7 +165,7 @@ export function App() {
     [news.data, sourceFilter]
   );
 
-  const showSidebar = activeTab !== 'chat' && activeTab !== 'news' && activeTab !== 'history';
+  const showSidebar = activeTab !== 'chat' && activeTab !== 'news' && activeTab !== 'history' && activeTab !== 'paper';
 
   return (
     <div className="min-h-screen bg-[var(--bg-primary)] text-[var(--text-primary)] flex flex-col selection:bg-[var(--brand)] selection:text-[#04110D]">
@@ -236,6 +240,7 @@ export function App() {
           {activeTab === 'heatmap' && <GlobalHeatmap onSelectSymbol={selectStock} />}
           {activeTab === 'supply' && <SupplyChainExplorer onSelectStock={selectStock} />}
           {activeTab === 'portfolio' && <PortfolioStressTester onSelectStock={selectStock} />}
+          {activeTab === 'paper' && <PaperTrading onSelectStock={selectStock} onNavigateTab={navigate} />}
           {activeTab === 'calcHub' && <FinancialCalculatorsHub />}
           {activeTab === 'chat' && <AIChatAssistant onNavigateTab={navigate} onSelectStock={selectStock} />}
           {activeTab === 'history' && <MyHistory onNavigateTab={navigate} onSelectStock={selectStock} />}
@@ -289,6 +294,8 @@ export function App() {
           </aside>
         )}
       </div>
+
+      <VoiceAssistant onNavigateTab={navigate} onSelectStock={selectStock} onSetTheme={setTheme} news={news.data?.items ?? []} />
 
       <footer className="border-t border-[var(--border-color)] py-5 px-6 text-[11px] text-[var(--text-muted)]">
         <div className="max-w-[1800px] mx-auto flex flex-col sm:flex-row justify-between gap-2">

@@ -319,6 +319,21 @@ export interface StressResult {
   method: string;
 }
 
+export interface PaperReview {
+  as_of: string;
+  score: number;
+  grade: string;
+  metrics: Record<string, number | string | null>;
+  benchmark: { name: string; from: number; now: number; return_pct: number | null } | null;
+  habits: Record<string, number>;
+  positions: { symbol: string; name: string; qty: number; avg: number; price: number; value: number; pnl: number; pnl_pct: number | null; industry: string | null; market_state?: string }[];
+  industry_mix: Record<string, number | null>;
+  recent_closed: { sym: string; qty: number; pnl: number; return_pct: number | null; days_held: number; at: number }[];
+  strengths: string[];
+  improvements: string[];
+  method: string;
+}
+
 export interface ChatReply {
   reply: string;
   tab?: string | null;
@@ -428,6 +443,7 @@ export const api = {
   addHistory: (code: string, item: { kind: string; title: string; detail?: Record<string, unknown> }) =>
     post<{ ok: boolean; at: number }>(`/api/history/${encodeURIComponent(code)}`, item),
   clearHistory: (code: string) => del<{ ok: boolean }>(`/api/history/${encodeURIComponent(code)}`),
+  paperReview: (paper: unknown) => post<PaperReview>('/api/paper/review', { paper }, 30000),
   chat: (messages: { role: 'user' | 'assistant'; content: string }[], code?: string) =>
     post<ChatReply>('/api/chat', { messages, code }, 65000)
 };

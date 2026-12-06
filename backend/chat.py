@@ -22,6 +22,7 @@ import causal
 import ipo
 import market
 import news
+import paper
 import store
 import universe
 from symbols import to_yahoo
@@ -31,6 +32,7 @@ TABS = {
     "stockDetail": "Stock Detail", "calcHub": "Calculators Hub", "causal": "Causal DAG Visualizer",
     "ipos": "IPOs Hub", "news": "Sector News", "commodities": "Commodities", "currency": "FX & Currency",
     "heatmap": "Global Risk Heatmap", "supply": "Supply Chain", "portfolio": "Portfolio Stress", "chat": "AI Assistant",
+    "allStocks": "All Stocks", "paper": "Paper Trading", "history": "My History",
 }
 
 PROJECT_BRIEF = """About VITTIYA (answer questions about the project from this):
@@ -53,6 +55,7 @@ Rules:
 - For prices, IPOs, scenarios, portfolios or arithmetic, always use tools. Never invent numbers; if a tool fails, say the data is unavailable.
 - For current events or facts that may have changed, use get_news and/or search_web first. For stable general knowledge you may answer directly.
 - If the user mentions their own watchlist, holdings, portfolio or tracked IPOs, call get_my_portfolio.
+- If the user asks about their paper trading, practice trades or "how am I doing" as a trader, call review_paper_trading and coach them: what went well, what to improve, and one concrete habit to practise next.
 - For "how should I invest / diversify X" questions: ask nothing back unless essential; assume a moderate risk profile and a 5+ year horizon unless the user says otherwise, call plan_allocation (it already returns live example stocks for the equity buckets and benchmark levels), and state the assumptions. Use example stocks only in the equity buckets they were returned for; debt, gold, international and cash buckets get a fund category, never a stock.
 - Quote prices with the right currency symbol (₹ for INR, $ for USD) and mention whether the market is OPEN or CLOSED.
 - Structure: start with a 1-2 sentence direct answer, then the details in short paragraphs or bullets, then "Next steps" when useful. About 250 words unless the user asks for depth.
@@ -126,6 +129,10 @@ TOOLS = [
     {"type": "function", "function": {
         "name": "get_my_portfolio",
         "description": "The user's own saved data in VITTIYA: watchlist, holdings, tracked IPO applications and SIP plans, with live prices for holdings.",
+        "parameters": {"type": "object", "properties": {}}}},
+    {"type": "function", "function": {
+        "name": "review_paper_trading",
+        "description": "The user's paper trading (virtual money practice) account: equity, cash, open positions at live prices, realized and unrealized P&L, return vs NIFTY 50, win rate, payoff ratio, holding periods, concentration and trading habits (averaging down, chasing up-days, overtrading), with a 0-100 practice score, strengths and improvements.",
         "parameters": {"type": "object", "properties": {}}}},
     {"type": "function", "function": {
         "name": "plan_allocation",
@@ -419,6 +426,17 @@ async def run_tool(name: str, args: Dict[str, Any]) -> Any:
                         h["value"] = round(h["price"] * h["qty"], 2)
             return {"watchlist": data.get("watchlist") or [], "holdings": holdings,
                     "tracked_ipos": data.get("applied_ipos") or [], "sip_plans": data.get("sip_plans") or {}}
+        if name == "review_paper_trading":
+            code = CONTEXT.get("code")
+            if not code or not store.valid_code(code):
+                return {"error": "No saved paper trading account for this browser yet."}
+            saved = await store.get(code)
+            acct = ((saved or {}).get("data") or {}).get("paper")
+            if not acct:
+                return {"error": "The user has not started paper trading yet. Suggest the Paper Trading tab (TAB: paper)."}
+            r = await paper.review(acct)
+            return {k: r[k] for k in ("score", "grade", "metrics", "benchmark", "strengths", "improvements", "method")} | {
+                "positions": r["positions"][:10], "recent_closed": r["recent_closed"][:5]}
         if name == "plan_allocation":
             plan = plan_allocation(float(args.get("amount") or 0), str(args.get("risk") or "moderate"),
                                    float(args.get("horizon_years") or 5), bool(args.get("monthly")))
@@ -559,7 +577,7 @@ STEP_LABELS = {
     "get_news": "Read and scored the latest news", "run_causal_simulation": "Ran the causal engine", "get_ipos": "Checked the IPO feed",
     "calculate": "Did the calculation", "search_web": "Searched reference and news sources", "market_overview": "Read the market overview",
     "screen_stocks": "Screened the full stock list", "compare_stocks": "Compared the stocks", "stress_test_portfolio": "Stress-tested the portfolio",
-    "get_my_portfolio": "Read your saved portfolio", "plan_allocation": "Built an allocation plan",
+    "get_my_portfolio": "Read your saved portfolio", "plan_allocation": "Built an allocation plan", "review_paper_trading": "Reviewed your paper trades",
 }
 TIME_BUDGET = 42  # seconds; the platform allows 60 per request
 MAX_STEPS = 6

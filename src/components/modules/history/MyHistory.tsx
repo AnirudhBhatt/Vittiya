@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { BookmarkCheck, Bot, Check, Copy, History, Network, PiggyBank, ShieldAlert, Star, Trash2, Wallet } from 'lucide-react';
+import { BookmarkCheck, Bot, CandlestickChart, Check, Copy, History, Network, PiggyBank, ShieldAlert, Star, Trash2, Wallet } from 'lucide-react';
 import { api } from '../../../services/api';
 import { useApi } from '../../../hooks/useApi';
 import { getSyncCode, isValidSyncCode, onSyncStatus, switchSyncCode, type SyncStatus } from '../../../lib/sync';
@@ -18,10 +18,11 @@ const KINDS = {
   ipo_tracked: { label: 'IPOs', icon: BookmarkCheck, tab: 'ipos' },
   watchlist: { label: 'Watchlist', icon: Star, tab: 'dashboard' },
   sip_plan: { label: 'SIP plans', icon: PiggyBank, tab: 'dashboard' },
-  holding: { label: 'Holdings', icon: Wallet, tab: 'portfolio' }
+  holding: { label: 'Holdings', icon: Wallet, tab: 'portfolio' },
+  paper_trade: { label: 'Paper trades', icon: CandlestickChart, tab: 'paper' }
 } as const;
 type Kind = keyof typeof KINDS;
-const FILTERS = ['All', 'Scenarios', 'Stress tests', 'Questions', 'IPOs', 'Watchlist', 'SIP plans', 'Holdings'] as const;
+const FILTERS = ['All', 'Scenarios', 'Stress tests', 'Questions', 'IPOs', 'Watchlist', 'SIP plans', 'Holdings', 'Paper trades'] as const;
 
 export const MyHistory: React.FC<Props> = ({ onNavigateTab, onSelectStock }) => {
   const [code] = useState(getSyncCode);

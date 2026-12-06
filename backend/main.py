@@ -19,6 +19,7 @@ import chat as assistant
 import ipo
 import market
 import news
+import paper
 import store
 import universe
 from symbols import COMMODITIES, COUNTRY_INDICES, FX_PAIRS, NIFTY50, TICKER_STRIP
@@ -53,7 +54,7 @@ _CDN_TTL = [
     ("/api/stock/", 30),
 ]
 _CDN_DEFAULT = 15
-_NO_CDN = ("/api/state/", "/api/history/", "/api/health", "/api/chat", "/api/simulate", "/api/portfolio/")
+_NO_CDN = ("/api/state/", "/api/paper/", "/api/history/", "/api/health", "/api/chat", "/api/simulate", "/api/portfolio/")
 
 
 @app.middleware("http")
@@ -443,6 +444,20 @@ assistant.HOOKS.update(overview=overview, stress=stress_core)
 # ---------------------------------------------------------------------------
 class StateBody(BaseModel):
     data: Dict[str, Any]
+
+
+class PaperBody(BaseModel):
+    paper: Dict[str, Any]
+
+
+@app.post("/api/paper/review")
+async def paper_review(body: PaperBody, request: Request):
+    """Performance and behaviour report for a paper trading account, valued at live prices."""
+    _limit(request, "paper", 30)
+    try:
+        return await paper.review(body.paper)
+    except Exception as e:
+        raise HTTPException(502, f"Review failed: {type(e).__name__}")
 
 
 def _check_code(code: str) -> str:

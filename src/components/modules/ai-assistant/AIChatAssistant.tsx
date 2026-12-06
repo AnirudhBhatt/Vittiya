@@ -1,6 +1,7 @@
 import { getSyncCode, logHistory } from '../../../lib/sync';
 import React, { useEffect, useRef, useState } from 'react';
-import { ArrowRight, Bot, CheckCircle2, ChevronDown, Loader2, RefreshCw, Send, User, Wrench, XCircle } from 'lucide-react';
+import { ArrowRight, Bot, CheckCircle2, ChevronDown, Loader2, Mic, RefreshCw, Send, Square, User, Volume2, VolumeX, Wrench, XCircle } from 'lucide-react';
+import { canListen, canSpeak, listen, speak, stopSpeaking } from '../../../lib/speech';
 import { api, type AgentStep } from '../../../services/api';
 import { useApi } from '../../../hooks/useApi';
 import { usePersistentState } from '../../../hooks/usePersistentState';
@@ -194,6 +195,25 @@ export const AIChatAssistant: React.FC<Props> = ({ onNavigateTab, onSelectStock 
     endRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' });
   }, [messages, busy]);
 
+  const [speakReplies, setSpeakReplies] = usePersistentState('vittiya_chat_speak', false);
+  const [dictating, setDictating] = useState(false);
+  const stopDictation = useRef<() => void>(() => undefined);
+  const viaVoice = useRef(false);
+  useEffect(() => () => stopSpeaking(), []);
+
+  const dictate = () => {
+    if (dictating) return stopDictation.current();
+    stopSpeaking();
+    setDictating(true);
+    stopDictation.current = listen({
+      lang: localStorage.getItem('vittiya_voice_lang') || 'en-IN',
+      onInterim: setInput,
+      onFinal: (t) => { viaVoice.current = true; send(t); },
+      onError: (m) => setInput(m),
+      onEnd: () => setDictating(false)
+    });
+  };
+
   const send = async (text: string) => {
     const q = text.trim();
     if (!q || busy) return;
@@ -225,6 +245,8 @@ export const AIChatAssistant: React.FC<Props> = ({ onNavigateTab, onSelectStock 
           notice: res.notice
         }
       ]);
+      if (speakReplies || viaVoice.current) speak(res.reply, { lang: localStorage.getItem('vittiya_voice_lang') || 'en-IN' });
+      viaVoice.current = false;
     } catch (e) {
       setMessages((prev) => [
         ...prev,
@@ -254,6 +276,11 @@ export const AIChatAssistant: React.FC<Props> = ({ onNavigateTab, onSelectStock 
             </p>
           </div>
         </div>
+        {canSpeak() && (
+          <button onClick={() => { if (speakReplies) stopSpeaking(); setSpeakReplies(!speakReplies); }} className="btn-ghost text-xs flex items-center gap-1.5" aria-pressed={speakReplies} title="Read replies aloud">
+            {speakReplies ? <Volume2 className="w-3.5 h-3.5" /> : <VolumeX className="w-3.5 h-3.5" />} {speakReplies ? 'Voice on' : 'Voice off'}
+          </button>
+        )}
         <button onClick={() => setMessages([{ ...WELCOME, time: Date.now() }])} className="btn-ghost text-xs flex items-center gap-1.5" aria-label="New chat">
           <RefreshCw className="w-3.5 h-3.5" /> New chat
         </button>
@@ -328,6 +355,11 @@ export const AIChatAssistant: React.FC<Props> = ({ onNavigateTab, onSelectStock 
           aria-label="Message"
           maxLength={1000}
         />
+        {canListen() && (
+          <button type="button" onClick={dictate} disabled={busy} className={`p-3 rounded-xl border border-[var(--border-color)] ${dictating ? 'bg-[var(--down)] text-white pulse-glow' : 'btn-ghost'}`} aria-label={dictating ? 'Stop dictation' : 'Ask by voice'} title="Ask by voice">
+            {dictating ? <Square className="w-4 h-4" /> : <Mic className="w-4 h-4" />}
+          </button>
+        )}
         <button type="submit" disabled={!input.trim() || busy} className="groww-btn-primary p-3" aria-label="Send">
           <Send className="w-4 h-4" />
         </button>

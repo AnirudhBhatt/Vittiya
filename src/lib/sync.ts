@@ -14,7 +14,8 @@ export const SYNCED_KEYS: Record<string, string> = {
   vittiya_watchlist: 'watchlist',
   vittiya_holdings: 'holdings',
   vittiya_applied_ipos: 'applied_ipos',
-  vittiya_sip_plans: 'sip_plans'
+  vittiya_sip_plans: 'sip_plans',
+  vittiya_paper: 'paper'
 };
 
 const CODE_RE = /^[a-z0-9]{4}(-[a-z0-9]{4}){3}$/;
@@ -130,7 +131,7 @@ export async function switchSyncCode(code: string): Promise<boolean> {
   return true;
 }
 
-export type HistoryKind = 'simulation' | 'stress_test' | 'question' | 'ipo_tracked' | 'watchlist' | 'sip_plan' | 'holding';
+export type HistoryKind = 'simulation' | 'stress_test' | 'question' | 'ipo_tracked' | 'watchlist' | 'sip_plan' | 'holding' | 'paper_trade';
 
 /** Fire-and-forget activity log entry. */
 export function logHistory(kind: HistoryKind, title: string, detail?: Record<string, unknown>) {

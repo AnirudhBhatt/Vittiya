@@ -18,9 +18,9 @@ import time
 from pathlib import Path
 from typing import Any, Dict, Optional
 
-MAX_BYTES = 64 * 1024
+MAX_BYTES = 384 * 1024
 CODE_RE = re.compile(r"^[a-z0-9]{4}(-[a-z0-9]{4}){3}$")
-ALLOWED_KEYS = {"watchlist", "holdings", "applied_ipos", "sip_plans"}
+ALLOWED_KEYS = {"watchlist", "holdings", "applied_ipos", "sip_plans", "paper"}
 
 _DSN = os.getenv("DATABASE_URL") or os.getenv("POSTGRES_URL") or ""
 _SQLITE = Path(os.getenv("STATE_DB_PATH") or (
@@ -134,7 +134,7 @@ async def put(code: str, data: Dict[str, Any]) -> float:
 
 
 # ------------------------------------------------------------------- history
-HISTORY_KINDS = {"simulation", "stress_test", "question", "ipo_tracked", "watchlist", "sip_plan", "holding"}
+HISTORY_KINDS = {"simulation", "stress_test", "question", "ipo_tracked", "watchlist", "sip_plan", "holding", "paper_trade"}
 HISTORY_KEEP = 200
 
 
