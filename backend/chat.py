@@ -24,6 +24,7 @@ import market
 import news
 import store
 import universe
+from symbols import to_yahoo
 
 TABS = {
     "masterDashboard": "Master Dashboard", "brain": "AI Causal Brain", "dashboard": "Explore Stocks",
@@ -55,8 +56,9 @@ Rules:
 - For "how should I invest / diversify X" questions: ask nothing back unless essential; assume a moderate risk profile and a 5+ year horizon unless the user says otherwise, call plan_allocation, then use screen_stocks or market_overview to give concrete, current examples per bucket, and state the assumptions.
 - Quote prices with the right currency symbol (₹ for INR, $ for USD) and mention whether the market is OPEN or CLOSED.
 - Structure: start with a 1-2 sentence direct answer, then the details in short paragraphs or bullets, then "Next steps" when useful. About 250 words unless the user asks for depth.
-- Format with short paragraphs, bullet lists, **bold** and links written as [title](url) only. Never use tables or headings.
-- When tools returned links, end with a line "Sources and further reading:" followed by 2-4 bullet links, using only URLs that appeared in tool results. Never make up a URL.
+- Format with short paragraphs, bullet lists, **bold** and links written as [title](url). Use a small markdown table only to compare 2-5 items side by side. Never use headings.
+- When tools returned links (including their "sources" lists), end with a line "Sources and further reading:" followed by 2-4 bullet links, using only URLs that appeared in tool results. Never make up a URL, and never cite VITTIYA itself or a tool name as a source.
+- Never name a specific mutual fund, ETF, scheme or bond unless it appeared in a tool result. For allocation buckets describe the category instead (for example "a low-cost Nifty 50 index fund" or "a short-duration debt fund"), and use stocks from screen_stocks or market_overview as examples.
 - Only state facts that appear in tool results or that are well established. Do not add figures, dates or names you are unsure of.
 - GMP means grey market premium: an unofficial pre-listing indicator, not a guarantee.
 - You are an educational research tool, not a registered adviser: present options with reasoning and risks, never instruct the user to place a trade, and end investment answers with one short line saying it is not investment advice.
@@ -206,6 +208,11 @@ ALLOCATION = {
 ASSUMED = {"Large": (10, 12), "Mid": (11, 15), "Flexi": (10, 13), "Debt": (6, 7.5), "Gold": (7, 9), "International": (9, 12), "Emergency": (3.5, 6)}
 
 
+def _quote_link(symbol: str, name: Optional[str] = None) -> Dict[str, str]:
+    y = to_yahoo(symbol)
+    return {"title": f"{name or symbol} quote and chart (Yahoo Finance)", "url": f"https://finance.yahoo.com/quote/{y}/"}
+
+
 def plan_allocation(amount: float, risk: str, horizon: float, monthly: bool = False) -> Dict[str, Any]:
     idx = {"conservative": 0, "moderate": 1, "aggressive": 2}.get(risk.lower(), 1)
     # Short horizons shift equity towards debt.
@@ -235,6 +242,8 @@ def plan_allocation(amount: float, risk: str, horizon: float, monthly: bool = Fa
                   "Rebalance once a year, or when any bucket drifts more than 5 points from target.",
                   "Prefer SIPs or staggered entry over 3-6 months for lumpsums in equity."],
         "assumptions": "Return ranges are long-run historical assumptions, not forecasts.",
+        "sources": [{"title": "SEBI investor education portal", "url": "https://investor.sebi.gov.in/"},
+                    {"title": "AMFI investor corner (mutual fund basics)", "url": "https://www.amfiindia.com/investor"}],
     }
 
 
@@ -284,12 +293,12 @@ async def run_tool(name: str, args: Dict[str, Any]) -> Any:
                               "change_pct_str": d.get("change_pct_str"), "market_state": d.get("market_state")}
                 except Exception:
                     out[s] = {"error": "symbol not found"}
-            return out
+            return {"quotes": out, "sources": [_quote_link(k, (v or {}).get("name")) for k, v in out.items() if not (v or {}).get("error")][:4]}
         if name == "get_stock_stats":
             d = await market.stock_detail(args["symbol"])
             return {k: d.get(k) for k in ("symbol", "name", "currency", "exchange", "price", "prev_close", "change_pct_str",
                                           "day_high", "day_low", "high_52w", "low_52w", "performance", "volatility_1y",
-                                          "avg_volume_50d", "market_state", "dividends")}
+                                          "avg_volume_50d", "market_state", "dividends")} | {"sources": [_quote_link(args["symbol"], d.get("name"))]}
         if name == "search_symbol":
             return (await market.search(args["query"]))[:5]
         if name == "get_news":
@@ -318,7 +327,12 @@ async def run_tool(name: str, args: Dict[str, Any]) -> Any:
                 for i in items:
                     q = live.get(i["quote_symbol"]) or {}
                     i["last"] = {"close": q.get("price"), "change_pct": q.get("change_pct")}
-            return {"total_matches": res["total"], "session_date": res["session_date"],
+            srcs = ([{"title": "NSE daily reports and bhavcopy", "url": "https://www.nseindia.com/all-reports"},
+                     {"title": "BSE equity bhavcopy", "url": "https://www.bseindia.com/markets/MarketInfo/BhavCopy.aspx"}]
+                    if mk == "india" else
+                    [{"title": "NASDAQ Trader symbol directory", "url": "https://www.nasdaqtrader.com/trader.aspx?id=symboldirdefs"}])
+            srcs += [_quote_link(i["quote_symbol"], i["name"]) for i in items[:2]]
+            return {"total_matches": res["total"], "session_date": res["session_date"], "sources": srcs,
                     "market_breadth": {k: res["market"].get(k) for k in ("listed", "advancing", "declining")},
                     "items": [{"symbol": i["quote_symbol"] if mk == "us" else i["symbol"], "name": i["name"], "exchange": i["exchange"],
                                "industry": i.get("industry"), "board": i["board"],
@@ -336,7 +350,8 @@ async def run_tool(name: str, args: Dict[str, Any]) -> Any:
                         "change_pct_str": d.get("change_pct_str"), "returns": d.get("performance"),
                         "volatility_1y_pct": d.get("volatility_1y"), "low_52w": d.get("low_52w"), "high_52w": hi,
                         "pct_below_52w_high": round((1 - d["price"] / hi) * 100, 1) if hi and d.get("price") else None}
-            return await asyncio.gather(*(one(x) for x in syms))
+            rows = await asyncio.gather(*(one(x) for x in syms))
+            return {"stocks": rows, "sources": [_quote_link(r["symbol"], r.get("name")) for r in rows if not r.get("error")]}
         if name == "stress_test_portfolio":
             holdings = [{"symbol": str(h.get("symbol", "")).upper().replace(".NS", ""), "qty": float(h.get("qty") or 0),
                          "avg_price": h.get("avg_price")} for h in (args.get("holdings") or []) if h.get("symbol")][:20]
@@ -476,7 +491,7 @@ def _name_links(text: str, titles: Dict[str, str]) -> str:
 
 def _extract_tab(text: str) -> tuple[str, Optional[str]]:
     """Removes every `TAB: <key>` line from the reply and returns the last valid key."""
-    pattern = re.compile(r"^\s*`?TAB:\s*`?([A-Za-z]+)`?\s*$", re.MULTILINE)
+    pattern = re.compile(r"^[\s*_`>]*TAB\s*:[\s*_`]*([A-Za-z]+)[\s*_`.]*$", re.MULTILINE | re.IGNORECASE)
     keys = [k for k in pattern.findall(text or "") if k in TABS]
     body = re.sub(r"<think>.*?</think>", "", text or "", flags=re.S)
     body = pattern.sub("", body)

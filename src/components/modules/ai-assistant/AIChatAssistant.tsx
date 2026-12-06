@@ -89,7 +89,7 @@ const WELCOME: ChatMessage = {
   time: Date.now()
 };
 
-/** Minimal, safe markdown: paragraphs, bullet lists, **bold**, `code` and http(s) links. */
+/** Minimal, safe markdown: paragraphs, bullet lists, tables, **bold**, `code` and http(s) links. */
 const SAFE_URL = /^https?:\/\/[^\s<>"]+$/i;
 
 function link(href: string, label: string, key: string) {
@@ -130,7 +130,36 @@ function Markdown({ text }: { text: string }) {
       list = [];
     }
   };
+  let table: string[][] = [];
+  const cells = (line: string) => line.trim().replace(/^\||\|$/g, '').split('|').map((c) => c.trim());
+  const flushTable = (k: number) => {
+    if (!table.length) return;
+    const [head, ...rows] = table;
+    blocks.push(
+      <div key={`t-${k}`} className="overflow-x-auto my-2">
+        <table className="w-full text-xs border-collapse">
+          <thead>
+            <tr>{head.map((c, i) => <th key={i} className="text-left px-2 py-1.5 border-b border-[var(--border-color)] font-semibold whitespace-nowrap">{renderInline(c, `th-${k}-${i}`)}</th>)}</tr>
+          </thead>
+          <tbody>
+            {rows.map((r, ri) => (
+              <tr key={ri} className="border-b border-[var(--border-color)] last:border-0">
+                {r.map((c, ci) => <td key={ci} className="px-2 py-1.5 align-top">{renderInline(c, `td-${k}-${ri}-${ci}`)}</td>)}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    );
+    table = [];
+  };
   text.split('\n').forEach((line, idx) => {
+    if (/^\s*\|.*\|\s*$/.test(line)) {
+      flush(idx);
+      if (!/^\s*\|?[\s:|-]+\|?\s*$/.test(line)) table.push(cells(line));
+      return;
+    }
+    flushTable(idx);
     const m = line.match(/^\s*(?:[-*•]|\d+\.)\s+(.*)$/);
     if (m) {
       list.push(m[1]);
@@ -143,6 +172,7 @@ function Markdown({ text }: { text: string }) {
     }
   });
   flush(9999);
+  flushTable(9999);
   return <div className="prose-chat">{blocks}</div>;
 }
 
