@@ -177,6 +177,9 @@ def to_yahoo(symbol: str) -> str:
     key = clean(raw)
     if key in ALIASES:
         return ALIASES[key]
+    # US listings from the All Stocks list carry a ".US" tag (Yahoo uses the bare ticker, with "-" for share classes)
+    if raw.endswith(".US"):
+        return raw[:-3].replace("/", "-").replace(".", "-")
     if raw.startswith("^") or "=" in raw or re.search(r"\.[A-Z]{1,3}$", raw):
         return raw
     if key in US_TICKERS:

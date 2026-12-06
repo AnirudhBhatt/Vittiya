@@ -239,10 +239,10 @@ async def news_search(q: str = Query(..., min_length=2, max_length=80), limit: i
 # IPOs
 # ---------------------------------------------------------------------------
 @app.get("/api/universe")
-async def get_universe(q: str = "", board: str = "all", industry: str = "", sort: str = "turnover",
-                       order: str = "desc", page: int = 1, size: int = 50):
-    """Every NSE-listed stock (Mainboard and SME) with the latest session's prices."""
-    return await _safe(universe.listing(q, board, industry, sort, order, page, size), "Stock list")
+async def get_universe(q: str = "", market: str = "india", exchange: str = "all", industry: str = "",
+                       sort: str = "turnover", order: str = "desc", page: int = 1, size: int = 50, board: str = "all"):
+    """Every listed stock on NSE, BSE and the US exchanges with the latest session's prices."""
+    return await _safe(universe.listing(q, market, exchange, industry, sort, order, page, size, board), "Stock list")
 
 
 @app.get("/api/ipos")

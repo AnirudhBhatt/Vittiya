@@ -339,19 +339,24 @@ export interface HistoryEntry {
 export interface ListedStock {
   symbol: string;
   name: string;
-  series: string;
   board: 'Mainboard' | 'SME';
   listed_on: string | null;
-  isin: string;
+  isin: string | null;
   face_value: number | null;
   industry: string | null;
+  market: 'india' | 'us';
+  exchange: string;
+  exchanges: string[];
+  currency: string;
+  /** Symbol to use for live quotes and the stock detail page. */
+  quote_symbol: string;
   last?: {
-    open: number | null; high: number | null; low: number | null; close: number | null; prev_close: number | null;
-    change_pct: number | null; volume: number; turnover_cr: number; trades: number;
-  };
+    open?: number | null; high?: number | null; low?: number | null; close: number | null; prev_close: number | null;
+    change_pct: number | null; volume: number; turnover: number; trades?: number;
+  } | null;
 }
 
-export interface MarketMover { symbol: string; name: string; board: string; close: number; change_pct: number }
+export interface MarketMover { symbol: string; quote_symbol: string; name: string; board: string; close: number; change_pct: number }
 
 export interface StockUniverse {
   items: ListedStock[];
@@ -360,9 +365,12 @@ export interface StockUniverse {
   pages: number;
   size: number;
   session_date: string | null;
+  market_key: 'india' | 'us';
+  exchanges: string[];
+  turnover_unit: string;
   industries: [string, number][];
   market: {
-    listed: number; mainboard: number; sme: number; traded: number;
+    listed: number; by_exchange: Record<string, number>; mainboard: number; sme: number; traded: number;
     advancing: number; declining: number; unchanged: number;
     top_gainers: MarketMover[]; top_losers: MarketMover[];
   };
@@ -396,7 +404,7 @@ export const api = {
   newsSearch: (q: string, limit = 12) =>
     get<{ items: NewsArticle[]; stale: boolean }>(`/api/news/search?q=${encodeURIComponent(q)}&limit=${limit}`),
   ipos: () => get<IPOFeed>('/api/ipos'),
-  universe: (p: { q?: string; board?: string; industry?: string; sort?: string; order?: string; page?: number; size?: number }) =>
+  universe: (p: { q?: string; market?: string; exchange?: string; industry?: string; sort?: string; order?: string; page?: number; size?: number }) =>
     get<StockUniverse>(
       `/api/universe?${new URLSearchParams(
         Object.entries(p).filter(([, v]) => v !== undefined && v !== '').map(([k, v]) => [k, String(v)])

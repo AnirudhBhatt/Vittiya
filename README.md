@@ -25,7 +25,7 @@ VITTIYA is a web terminal for Indian and global markets. It combines live prices
 | :--- | :--- |
 | **Dashboard** | Market breadth, index cards with sparklines, Nifty 50 movers, commodities, open IPOs and scenarios built from today's headlines. |
 | **Explore Stocks** | All Nifty 50 constituents with live quotes, sector performance, an index chart with 1D to 5Y timeframes and a saved watchlist. |
-| **All Stocks** | Every NSE Mainboard and SME stock (3,200+) from NSE's official lists, with the latest session's price, change, volume and turnover from the NSE bhavcopy, live quotes for the rows on screen, search, industry and board filters, sorting and paging. |
+| **All Stocks** | Every stock on NSE and BSE (Mainboard and SME, about 5,300 companies) with the latest session's price, change, volume and turnover from the exchange bhavcopies, and every stock on NASDAQ, NYSE, NYSE American and Cboe (about 5,900). Live quotes for the rows on screen, search, exchange and industry filters, sorting and paging. |
 | **Stock detail** | Candlestick or line chart (1D, 1W, 1M, 3M, 6M, 1Y, 5Y) with SMA 20/50, RSI and volume, day and 52-week ranges, returns, volatility, dividends, company news and a SIP planner based on the stock's own 5-year CAGR. Prices show in the instrument's currency (₹, $ and so on). |
 | **News Radar** | Headlines from Indian and global finance feeds, deduplicated, scored for sentiment, tagged by category and scope, with 1st, 2nd and 3rd-order effects derived from the causal graph. Refreshes every 3 minutes. |
 | **Causal DAG** | Type any scenario ("crude spikes to $110", "RBI cuts repo by 50 bps"). The engine parses the triggers, propagates them through a weighted graph of macro drivers and sectors, anchors the result to live prices, and shows impact, risk, opportunity and confidence with the formulas behind them. |
@@ -49,7 +49,7 @@ Also included: a live ticker strip with NSE and US session status, `Ctrl/Cmd + K
 ```
 React + Vite frontend  ──/api──▶  FastAPI backend  ──▶  Yahoo Finance (quotes, charts, search)
                                         │             ──▶  RSS news feeds (Economic Times, Moneycontrol, Mint, NDTV Profit, Google News)
-                                        │             ──▶  NSE securities lists and daily bhavcopy (all listed stocks)
+                                        │             ──▶  NSE/BSE lists and bhavcopies, NASDAQ Trader directory (all listed stocks)
                                         │             ──▶  Wikipedia (reference links for the assistant)
                                         │             ──▶  IPO Guru API (IPO and GMP data, optional key)
                                         │             ──▶  Groq or any OpenAI-compatible model API (optional key)
@@ -66,7 +66,7 @@ React + Vite frontend  ──/api──▶  FastAPI backend  ──▶  Yahoo Fi
 | `symbols.py` | Index, commodity, FX and Nifty 50 symbol maps (for example `MIDCPNIFTY → NIFTY_MID_SELECT.NS`, `BRENT → BZ=F`) |
 | `news.py` | Feed ingestion, deduplication (URL and title similarity), sentiment lexicon, categorisation, ripple effects |
 | `causal.py` | Weighted causal DAG, trigger parsing, topological propagation, scoring |
-| `universe.py` | Every NSE-listed stock with the latest session's prices (NSE securities lists and bhavcopy) |
+| `universe.py` | Every NSE, BSE and US-listed stock (NSE securities lists, NSE and BSE bhavcopies, NASDAQ Trader symbol directory) |
 | `ipo.py` | Live IPO and GMP feed (shown as unavailable when the source is down) |
 | `store.py` | User data and activity history in Postgres (SQLite locally) |
 | `chat.py` | Assistant with tool calling and a deterministic fallback when no model key is set |
@@ -91,7 +91,7 @@ React + Vite frontend  ──/api──▶  FastAPI backend  ──▶  Yahoo Fi
 | GET | `/api/markets/overview` | Indices, Nifty 50, movers, sectors, breadth |
 | GET | `/api/commodities`, `/api/fx`, `/api/heatmap` | Commodity, currency and country index quotes |
 | GET | `/api/news`, `/api/news/search?q=` | Analysed news feed and search |
-| GET | `/api/universe?q=&board=&industry=&sort=&page=` | All NSE stocks with session prices |
+| GET | `/api/universe?market=india\|us&q=&exchange=&industry=&sort=&page=` | All listed stocks in India or the US |
 | GET | `/api/ipos` | IPO list (full history) |
 | POST | `/api/simulate` | Causal simulation for a text scenario |
 | GET | `/api/causal/graph`, `/api/causal/live` | Graph definition and headline scenarios |
