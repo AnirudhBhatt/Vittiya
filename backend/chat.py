@@ -226,26 +226,35 @@ async def run_tool(name: str, args: Dict[str, Any]) -> Any:
 # ---------------------------------------------------------------------------
 # LLM provider
 # ---------------------------------------------------------------------------
-def provider() -> Optional[Dict[str, str]]:
+def provider() -> Optional[Dict[str, Any]]:
     if os.getenv("LLM_BASE_URL") and os.getenv("LLM_API_KEY"):
         return {"base": os.environ["LLM_BASE_URL"].rstrip("/"), "key": os.environ["LLM_API_KEY"],
                 "model": os.getenv("LLM_MODEL", "gpt-4o-mini"), "name": "custom"}
     if os.getenv("GROQ_API_KEY"):
+        primary = os.getenv("LLM_MODEL", "openai/gpt-oss-120b")
+        # Free-tier limits are per model, so a busy model falls through to the next one.
+        backups = [m for m in ("llama-3.3-70b-versatile", "openai/gpt-oss-20b") if m != primary]
         return {"base": "https://api.groq.com/openai/v1", "key": os.environ["GROQ_API_KEY"],
-                "model": os.getenv("LLM_MODEL", "openai/gpt-oss-120b"), "name": "groq"}
+                "model": primary, "backups": backups, "name": "groq"}
     return None
 
 
-async def _complete(p: Dict[str, str], messages: List[Dict[str, Any]], use_tools: bool = True) -> Dict[str, Any]:
-    body: Dict[str, Any] = {"model": p["model"], "messages": messages, "temperature": 0.3, "max_tokens": 1400}
-    if use_tools:
-        body["tools"] = TOOLS
-        body["tool_choice"] = "auto"
-    r = await market.client().post(f"{p['base']}/chat/completions", json=body,
-                                   headers={"Authorization": f"Bearer {p['key']}"}, timeout=40)
-    if r.status_code != 200:
-        raise RuntimeError(f"LLM HTTP {r.status_code}: {r.text[:200]}")
-    return r.json()["choices"][0]["message"]
+async def _complete(p: Dict[str, Any], messages: List[Dict[str, Any]], use_tools: bool = True) -> Dict[str, Any]:
+    last = ""
+    for model in [p["model"], *p.get("backups", [])]:
+        body: Dict[str, Any] = {"model": model, "messages": messages, "temperature": 0.3, "max_tokens": 1400}
+        if use_tools:
+            body["tools"] = TOOLS
+            body["tool_choice"] = "auto"
+        r = await market.client().post(f"{p['base']}/chat/completions", json=body,
+                                       headers={"Authorization": f"Bearer {p['key']}"}, timeout=40)
+        if r.status_code == 200:
+            p["used_model"] = model
+            return r.json()["choices"][0]["message"]
+        last = f"LLM HTTP {r.status_code}: {r.text[:200]}"
+        if r.status_code != 429 and r.status_code < 500:
+            break
+    raise RuntimeError(last)
 
 
 def _extract_tab(text: str) -> tuple[str, Optional[str]]:
@@ -253,6 +262,9 @@ def _extract_tab(text: str) -> tuple[str, Optional[str]]:
     pattern = re.compile(r"^\s*`?TAB:\s*`?([A-Za-z]+)`?\s*$", re.MULTILINE)
     keys = [k for k in pattern.findall(text or "") if k in TABS]
     body = pattern.sub("", text or "")
+    # Some models cite as 【url】; turn those into normal links.
+    body = re.sub(r"【\s*(https?://[^】\s]+)[^】]*】", r"[source](\1)", body)
+    body = re.sub(r"【[^】]*】", "", body)
     body = re.sub(r"(\s*\n\s*-{3,}\s*)+$", "", body.rstrip()).strip()
     return body, (keys[-1] if keys else None)
 
@@ -275,7 +287,7 @@ async def chat(messages: List[Dict[str, str]]) -> Dict[str, Any]:
             if not calls:
                 text, tab = _extract_tab(msg.get("content") or "")
                 return {"reply": text, "tab": tab, "tabName": TABS.get(tab) if tab else None,
-                        "tools_used": used, "model": f"{p['name']}:{p['model']}"}
+                        "tools_used": used, "model": f"{p['name']}:{p.get('used_model', p['model'])}"}
             convo.append({"role": "assistant", "content": msg.get("content") or "", "tool_calls": calls})
             for c in calls[:4]:
                 fn = c["function"]["name"]
@@ -285,11 +297,11 @@ async def chat(messages: List[Dict[str, str]]) -> Dict[str, Any]:
                     args = {}
                 used.append(fn)
                 result = await run_tool(fn, args)
-                convo.append({"role": "tool", "tool_call_id": c["id"], "content": json.dumps(result, default=str)[:6000]})
+                convo.append({"role": "tool", "tool_call_id": c["id"], "content": json.dumps(result, default=str)[:4500]})
         msg = await _complete(p, convo, use_tools=False)
         text, tab = _extract_tab(msg.get("content") or "")
         return {"reply": text, "tab": tab, "tabName": TABS.get(tab) if tab else None, "tools_used": used,
-                "model": f"{p['name']}:{p['model']}"}
+                "model": f"{p['name']}:{p.get('used_model', p['model'])}"}
     except Exception as e:
         res = await fallback(history[-1]["content"])
         res["notice"] = f"Language model unavailable ({str(e)[:80]}); answered from live tools."
@@ -340,7 +352,7 @@ async def fallback(q: str) -> Dict[str, Any]:
                 "tab": "ipos", "tabName": TABS["ipos"], "tools_used": used}
 
     # 3. Scenario / causal
-    if causal.parse_triggers(ql) and re.search(r"what if|impact|affect|happen|scenario|shock|spike|cut|hike|crash|war", ql):
+    if causal.parse_triggers(ql) and re.search(r"what if|impact|affect|(would|will|could) happen|happens? (to|if)|scenario|shock|spike|cut|hike|crash|war\b", ql) and not re.search(r"happening|latest|news|update", ql):
         r = await run_tool("run_causal_simulation", {"scenario": q})
         used.append("run_causal_simulation")
         if "summary" in r:
@@ -351,10 +363,21 @@ async def fallback(q: str) -> Dict[str, Any]:
                              f"- Impact {s['impact']}/100 · Risk {s['risk']}/100 · Opportunity {s['opportunity']}/100 · Confidence {int(s['confidence'] * 100)}%",
                     "tab": "causal", "tabName": TABS["causal"], "tools_used": used}
 
-    # 4. Stock / index quote: try explicit tickers first, then a name search
+    # 4. Questions about the project itself
+    if re.search(r"vittiya|this (project|app|website|terminal)|your (team|project)|who (built|made|created|developed)", ql):
+        brief = PROJECT_BRIEF.split("\n", 1)[1]
+        return {"reply": brief, "tab": None, "tabName": None, "tools_used": used}
+
+    # 5. Stock / index quote: only when the question is about a stock or names a ticker
+    stockish = re.search(r"price|share|stock|ticker|trading at|buy|sell|invest|nse|bse|nifty|sensex|quote|52.?week|returns?\b", ql)
+    tickers = re.findall(r"\b[A-Z][A-Z&\-]{2,14}\b", q)
     stop = {"what", "whats", "is", "the", "of", "for", "about", "price", "prices", "share", "shares", "stock", "stocks",
             "today", "now", "how", "doing", "tell", "me", "show", "a", "an", "on", "quote", "current", "latest",
             "good", "buy", "should", "i", "it", "rate", "value", "please", "trading", "at", "and", "in", "to", "with"}
+
+    async def _none():
+        return
+        yield
 
     async def _lookups():
         for c in re.findall(r"\b[A-Z][A-Z&\-]{2,14}\b", q):
@@ -371,7 +394,7 @@ async def fallback(q: str) -> Dict[str, Any]:
                     yield found[0]["symbol"]
                     return
 
-    async for lookup in _lookups():
+    async for lookup in (_lookups() if (stockish or tickers) else _none()):
         try:
             d = await market.stock_detail(lookup)
         except Exception:
@@ -395,17 +418,29 @@ async def fallback(q: str) -> Dict[str, Any]:
                 + "\nThis is educational analysis, not investment advice.")
         return {"reply": text, "tab": "stockDetail", "tabName": TABS["stockDetail"], "symbol": lookup, "tools_used": used}
 
-    # 5. News
-    if re.search(r"news|headline|happening|market today|sentiment", ql):
-        res = await news.latest(limit=6)
+    # 6. News
+    if re.search(r"news|headline|happening|latest|update|market today|sentiment", ql):
+        topic = re.sub(r"\b(what|whats|is|are|the|latest|news|headlines?|happening|with|about|on|in|today|update|updates|any|tell|me)\b", " ", ql)
+        topic = " ".join(re.sub(r"[^a-z0-9&\- ]", " ", topic).split())
+        res = await (news.search(topic, 6) if len(topic) >= 3 else news.latest(limit=6))
         used.append("get_news")
-        lines = [f"- {i['title']} ({i['source']}, {i['sentimentLabel'].lower()})" for i in res["items"][:6]]
-        return {"reply": f"Market mood score {res['market_mood']:+.0f}. Latest:\n" + "\n".join(lines),
-                "tab": "news", "tabName": TABS["news"], "tools_used": used}
+        lines = [f"- [{i['title']}]({i['link']}) ({i['source']}, {i['sentimentLabel'].lower()})" for i in res["items"][:6] if i.get("link")]
+        if lines:
+            head = f"Latest on **{topic}**:" if len(topic) >= 3 else f"Market mood score {res.get('market_mood', 0):+.0f}. Latest:"
+            return {"reply": head + "\n" + "\n".join(lines), "tab": "news", "tabName": TABS["news"], "tools_used": used}
 
-    return {
-        "reply": ("I can pull live quotes (\"TATASTEEL price\"), stock stats, analysed news, IPOs, run macro scenarios "
-                  "(\"what if crude spikes to $110\") and SIP/EMI maths. For open-ended questions, connect a language "
-                  "model key on the server."),
-        "tools_used": used,
-    }
+    # 7. Anything else: reference summary and recent articles with links
+    r = await search_web(q)
+    used.append("search_web")
+    enc, arts = r.get("encyclopedia") or [], r.get("news") or []
+    if not enc and not arts:
+        return {"reply": "I could not find sources for that right now. Try rephrasing, or ask about a stock, IPO, scenario or calculation.",
+                "tools_used": used}
+    parts = []
+    if enc:
+        parts.append(f"**{enc[0]['title']}**: {enc[0]['summary']}")
+    links = [f"- [{e['title']}]({e['url']}) (Wikipedia)" for e in enc[:2]]
+    links += [f"- [{a['title']}]({a['url']}) ({a['source']})" for a in arts[:3] if a.get("url")]
+    if links:
+        parts.append("Sources and further reading:\n" + "\n".join(links))
+    return {"reply": "\n\n".join(parts), "tools_used": used}
