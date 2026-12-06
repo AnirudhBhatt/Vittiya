@@ -704,7 +704,7 @@ def _brief(args: Dict[str, Any]) -> str:
 VOICE_PROMPT = """
 VOICE MODE: the user is talking to you and hears your reply through a speaker, like a phone voice assistant.
 - Act, do not describe: when the user asks you to open, show, buy, sell, add, switch or run something, call the app_ tools to do it.
-- Reply in 1 to 3 short spoken sentences (under 60 words), warm and natural. No lists, tables, links, markdown, symbols or "Sources" section; say numbers the way people speak them ("2,546 rupees", "up 1.8 percent").
+- Reply like a knowledgeable friend speaking: 2 to 5 natural sentences (under 90 words) that directly answer, with the key live numbers and one useful insight or next step. Mention several items inside a sentence, never as a list. No bullet points, tables, headings, links, markdown or "Sources" section; say numbers the way people speak them ("2,546 rupees", "up 1.8 percent").
 - Do not add a TAB line or a disclaimer unless you give an opinion about buying or selling real stocks; paper trades are practice and need none."""
 
 
@@ -723,6 +723,11 @@ async def chat(messages: List[Dict[str, str]], code: Optional[str] = None, voice
     started = time.time()
     system = SYSTEM_PROMPT + (VOICE_PROMPT if voice else
                               "\n- You can also operate the app with the app_ tools (open screens, open a stock, paper orders, watchlist, scenarios, theme) when the user asks you to do something.")
+    question = history[-1]["content"]
+    if voice:
+        # Models follow a reminder on the latest turn more reliably than one buried in the system prompt.
+        history = [*history[:-1], {"role": "user", "content": history[-1]["content"]
+                                   + "\n\n(Voice reply: speak it in 2-5 natural sentences, no lists or markdown; use app_ tools for any action.)"}]
     convo: List[Dict[str, Any]] = [{"role": "system", "content": system}, *history]
     used: List[str] = []
     steps: List[Dict[str, Any]] = []
@@ -757,7 +762,7 @@ async def chat(messages: List[Dict[str, str]], code: Optional[str] = None, voice
                 break
             msg = await _complete(p, convo, max_tokens=500 if voice else 1600, voice=voice)
             calls = (msg.get("tool_calls") or [])[:5]
-            if not calls and not actions and not nudged and ACTION_ASK.search(history[-1]["content"]) \
+            if not calls and not actions and not nudged and ACTION_ASK.search(question) \
                     and ACTION_CLAIM.search(msg.get("content") or ""):
                 # The model said it did something on screen without calling a tool: make it actually do it.
                 nudged = True
@@ -776,7 +781,7 @@ async def chat(messages: List[Dict[str, str]], code: Optional[str] = None, voice
         convo.append({"role": "user", "content": "Time is up for research. Write the best answer now from what you have."})
         return done(await _complete(p, convo, use_tools=False))
     except Exception as e:
-        res = await fallback(history[-1]["content"])
+        res = await fallback(question)
         if voice:
             res["reply"] = _voice_summary(res.get("reply") or "")
         res["steps"] = steps
