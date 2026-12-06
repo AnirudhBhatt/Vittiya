@@ -181,11 +181,12 @@ async def _complete(p: Dict[str, str], messages: List[Dict[str, Any]], use_tools
 
 
 def _extract_tab(text: str) -> tuple[str, Optional[str]]:
-    m = re.search(r"\n?\s*`?TAB:\s*([A-Za-z]+)`?\s*$", text.strip())
-    if not m:
-        return text.strip(), None
-    key = m.group(1)
-    return text[: m.start()].strip() if m.start() else text.strip(), key if key in TABS else None
+    """Removes every `TAB: <key>` line from the reply and returns the last valid key."""
+    pattern = re.compile(r"^\s*`?TAB:\s*`?([A-Za-z]+)`?\s*$", re.MULTILINE)
+    keys = [k for k in pattern.findall(text or "") if k in TABS]
+    body = pattern.sub("", text or "")
+    body = re.sub(r"(\s*\n\s*-{3,}\s*)+$", "", body.rstrip()).strip()
+    return body, (keys[-1] if keys else None)
 
 
 async def chat(messages: List[Dict[str, str]]) -> Dict[str, Any]:
