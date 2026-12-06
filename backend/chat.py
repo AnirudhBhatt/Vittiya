@@ -583,6 +583,9 @@ def provider() -> Optional[Dict[str, Any]]:
     return None
 
 
+ACTION_ASK = re.compile(r"\b(buy|sell|purchase|open|show me|go to|take me|switch|add|remove|delete|run|simulate|navigate|launch|kharid|bech)\b", re.I)
+ACTION_CLAIM = re.compile(r"\b(placed|opened|added|removed|bought|sold|switched|ran|running|done|is now open|have (opened|added|placed))\b", re.I)
+
 VOICE_TOOLS = {"get_quote", "get_news", "market_overview", "screen_stocks", "compare_stocks", "review_paper_trading",
                "run_causal_simulation", "get_ipos", "search_web", "plan_allocation", "calculate", "get_my_portfolio"}
 
@@ -724,12 +727,21 @@ async def chat(messages: List[Dict[str, str]], code: Optional[str] = None, voice
         ok = not (isinstance(result, dict) and result.get("error"))
         return c, fn, args, result, ok, round(time.time() - t, 1)
 
+    nudged = False
     try:
         for _ in range(MAX_STEPS):
             if time.time() - started > TIME_BUDGET:
                 break
             msg = await _complete(p, convo, max_tokens=500 if voice else 1600, voice=voice)
             calls = (msg.get("tool_calls") or [])[:5]
+            if not calls and not actions and not nudged and ACTION_ASK.search(history[-1]["content"]) \
+                    and ACTION_CLAIM.search(msg.get("content") or ""):
+                # The model said it did something on screen without calling a tool: make it actually do it.
+                nudged = True
+                convo.append({"role": "assistant", "content": msg.get("content") or ""})
+                convo.append({"role": "user", "content": "You have not called any app_ tool yet, so nothing happened on screen. "
+                                                         "Call the app_ tools now to do what I asked, then confirm briefly."})
+                continue
             if not calls:
                 return done(msg)
             convo.append({"role": "assistant", "content": msg.get("content") or "", "tool_calls": calls})
