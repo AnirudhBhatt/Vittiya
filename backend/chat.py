@@ -590,6 +590,20 @@ VOICE_TOOLS = {"get_quote", "get_news", "market_overview", "screen_stocks", "com
                "run_causal_simulation", "get_ipos", "search_web", "plan_allocation", "calculate", "get_my_portfolio"}
 
 
+def _retry_after(r: Any) -> Optional[float]:
+    """Seconds the provider asks us to wait, from the header or the error text."""
+    try:
+        h = r.headers.get("retry-after")
+        if h:
+            return min(float(h), 30.0)
+        m = re.search(r"try again in ([\d.]+)(ms|s)", r.text)
+        if m:
+            return float(m.group(1)) / (1000 if m.group(2) == "ms" else 1)
+    except Exception:
+        return None
+    return None
+
+
 async def _complete(p: Dict[str, Any], messages: List[Dict[str, Any]], use_tools: bool = True,
                     max_tokens: int = 1600, voice: bool = False) -> Dict[str, Any]:
     errors: List[str] = []
@@ -598,6 +612,7 @@ async def _complete(p: Dict[str, Any], messages: List[Dict[str, Any]], use_tools
         ids = await _available_models(p)
         if ids:
             models = [m for m in models if m in ids] or models
+    waited = 0.0
     for model in models:
         body: Dict[str, Any] = {"model": model, "messages": messages, "temperature": 0.2, "max_tokens": max_tokens}
         if use_tools:
@@ -606,6 +621,14 @@ async def _complete(p: Dict[str, Any], messages: List[Dict[str, Any]], use_tools
             body["tool_choice"] = "auto"
         r = await market.client().post(f"{p['base']}/chat/completions", json=body,
                                        headers={"Authorization": f"Bearer {p['key']}"}, timeout=25)
+        if r.status_code == 429 and waited < 8:
+            # Free-tier per-minute limit: a short wait usually frees it, and the primary model gives the best answer.
+            delay = _retry_after(r)
+            if delay is not None and delay + waited <= 8:
+                await asyncio.sleep(delay)
+                waited += delay
+                r = await market.client().post(f"{p['base']}/chat/completions", json=body,
+                                               headers={"Authorization": f"Bearer {p['key']}"}, timeout=25)
         if r.status_code == 200:
             p["used_model"] = model
             return r.json()["choices"][0]["message"]
@@ -772,8 +795,12 @@ def _voice_summary(text: str) -> str:
     text = re.sub(r"\s*\([^)]*(neutral|positive|negative)[^)]*\)", "", text)
     text = re.sub(r"https?://\S+|[*_`#]", "", text)
     lines = [ln.strip(" -•").rstrip(":") for ln in text.splitlines() if ln.strip(" -•")]
-    head = "I'm a little busy, so here's the quick version. "
-    return head + ". ".join(lines[:4])[:420]
+    text = ". ".join(lines[:6])
+    text = re.sub(r"\s*\(([A-Z0-9&-]+), [^)]*\)", "", text)  # drop "(SYMBOL, industry)" asides when spoken
+    if len(text) > 480:
+        cut = text.rfind(". ", 0, 480)
+        text = text[: cut + 1 if cut > 200 else 480]
+    return text
 
 
 def _money(v: Optional[float], ccy: str = "INR") -> str:
@@ -833,7 +860,26 @@ async def fallback(q: str) -> Dict[str, Any]:
         brief = PROJECT_BRIEF.split("\n", 1)[1]
         return {"reply": brief, "tab": None, "tabName": None, "tools_used": used}
 
-    # 5. Stock / index quote: only when the question is about a stock or names a ticker
+    # 5. Stock ideas ("suggest 5 stocks", "best stocks to buy"): liquid index leaders across sectors, live
+    if re.search(r"\b(suggest|recommend|best|top|good|which|some|ideas?|pick|picks)\b", ql) and re.search(r"\b(stocks?|shares?|companies|equities)\b", ql):
+        n = next((int(x) for x in re.findall(r"\b(\d{1,2})\b", ql) if 1 <= int(x) <= 10), 5)
+        try:
+            ex = await allocation_examples()
+            used.append("screen_stocks")
+            picks = (ex.get("large_cap_examples_from_nifty_50") or []) + (ex.get("mid_cap_examples_from_nifty_midcap_150") or [])
+            picks = picks[:n]
+        except Exception:
+            picks = []
+        if picks:
+            lines = [f"- **{x['name']}** ({x['symbol']}, {x.get('industry') or 'NSE'}): {_money(x.get('close'))}"
+                     + (f", {x['change_pct']:+.2f}% on {ex.get('session_date')}" if x.get("change_pct") is not None else "") for x in picks]
+            return {"reply": f"Here are {len(picks)} actively traded index stocks from different sectors, from the latest NSE session. "
+                             "They are a starting list for research, chosen by trading activity and sector spread, not a recommendation:\n"
+                             + "\n".join(lines) + "\n\nOpen any of them for charts, returns and news, and check valuation and your own risk profile first. "
+                             "This is educational analysis, not investment advice.",
+                    "tab": "allStocks", "tabName": TABS["allStocks"], "tools_used": used}
+
+    # 6. Stock / index quote: only when the question is about a stock or names a ticker
     stockish = re.search(r"price|share|stock|ticker|trading at|buy|sell|invest|nse|bse|nifty|sensex|quote|52.?week|returns?\b", ql)
     tickers = re.findall(r"\b[A-Z][A-Z&\-]{2,14}\b", q)
     stop = {"what", "whats", "is", "the", "of", "for", "about", "price", "prices", "share", "shares", "stock", "stocks",
@@ -898,6 +944,9 @@ async def fallback(q: str) -> Dict[str, Any]:
     r = await search_web(q)
     used.append("search_web")
     enc, arts = r.get("encyclopedia") or [], r.get("news") or []
+    # Keep a reference article only when its title shares a real word with the question.
+    qwords = {w for w in re.findall(r"[a-z]{4,}", ql)} - {"what", "which", "tell", "about", "suggest", "please", "explain", "does", "with", "that", "this", "have"}
+    enc = [e for e in enc if qwords & set(re.findall(r"[a-z]{4,}", (e.get("title") or "").lower()))]
     if not enc and not arts:
         return {"reply": "I could not find sources for that right now. Try rephrasing, or ask about a stock, IPO, scenario or calculation.",
                 "tools_used": used}
