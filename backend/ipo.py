@@ -105,9 +105,9 @@ async def _load_live() -> Dict[str, Any]:
             "attribution": {"label": "IPO & GMP data: IPO Guru", "url": "https://www.ipoguru.in"}}
 
 
-# Free plan allows 10 calls a day: refresh every 2.5 hours (the HTTP layer
+# Free plan allows 10 calls a day: refresh every 6 hours (the HTTP layer
 # also lets the CDN cache this response for the same period).
-IPO_TTL = 9000
+IPO_TTL = 21600
 
 
 async def list_ipos() -> Dict[str, Any]:
