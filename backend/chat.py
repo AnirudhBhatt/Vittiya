@@ -259,14 +259,14 @@ def provider() -> Optional[Dict[str, Any]]:
 
 
 async def _complete(p: Dict[str, Any], messages: List[Dict[str, Any]], use_tools: bool = True) -> Dict[str, Any]:
-    last = ""
+    errors: List[str] = []
     models = [p["model"], *p.get("backups", [])]
     if p.get("backups"):
         ids = await _available_models(p)
         if ids:
             models = [m for m in models if m in ids] or models
     for model in models:
-        body: Dict[str, Any] = {"model": model, "messages": messages, "temperature": 0.3, "max_tokens": 1400}
+        body: Dict[str, Any] = {"model": model, "messages": messages, "temperature": 0.2, "max_tokens": 1400}
         if use_tools:
             body["tools"] = TOOLS
             body["tool_choice"] = "auto"
@@ -275,10 +275,10 @@ async def _complete(p: Dict[str, Any], messages: List[Dict[str, Any]], use_tools
         if r.status_code == 200:
             p["used_model"] = model
             return r.json()["choices"][0]["message"]
-        last = f"LLM HTTP {r.status_code}: {r.text[:200]}"
+        errors.append(f"{model.split('/')[-1]} {r.status_code}")
         if r.status_code in (400, 401, 403):
             break
-    raise RuntimeError(last)
+    raise RuntimeError("models busy: " + ", ".join(errors))
 
 
 def _collect_titles(obj: Any, out: Dict[str, str]) -> None:
@@ -300,7 +300,8 @@ def _name_links(text: str, titles: Dict[str, str]) -> str:
     def repl(m: re.Match) -> str:
         url = m.group(0).rstrip(".,;)")
         tail = m.group(0)[len(url):]
-        title = titles.get(url)
+        title = titles.get(url) or next((t for u, t in titles.items() if u.split("?")[0] == url.split("?")[0]
+                                          or (len(url) > 60 and u.startswith(url))), None)
         if not title:
             return m.group(0)
         return f"[{title.replace('[', '(').replace(']', ')')}]({url}){tail}"
