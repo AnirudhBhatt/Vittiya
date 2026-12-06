@@ -272,6 +272,9 @@ def parse_triggers(text: str) -> List[Dict[str, Any]]:
         if node in ("rbi_repo", "fed_rate") and re.search(r"unchanged|holds|hold rates|keeps rates|pause|status quo", window):
             continue
         direction = _direction(window, default)
+        # "rupee falls" means USD/INR rises, so flip the sign when the rupee itself is the subject
+        if node == "usdinr" and re.search(r"rupee|\binr\b", m.group(0)) and "usd" not in m.group(0):
+            direction = -direction
         # crude-specific absolute targets, e.g. "crude to $110"
         mag = _magnitude(window)
         price = re.search(r"\$\s?(\d{2,3})", window)

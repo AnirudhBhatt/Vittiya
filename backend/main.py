@@ -105,7 +105,7 @@ def health():
         "status": "ok",
         "time": int(time.time()),
         "llm": f"{p['name']}:{p['model']}" if p else None,
-        "ipo_feed": "live" if os.getenv("IPOGURU_API_KEY") else "snapshot",
+        "ipo_feed": "live" if os.getenv("IPOGURU_API_KEY") else "not_connected",
         "state_store": store.backend_name(),
     }
 

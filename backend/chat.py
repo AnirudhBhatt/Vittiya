@@ -282,44 +282,49 @@ async def fallback(q: str) -> Dict[str, Any]:
                              f"- Impact {s['impact']}/100 · Risk {s['risk']}/100 · Opportunity {s['opportunity']}/100 · Confidence {int(s['confidence'] * 100)}%",
                     "tab": "causal", "tabName": TABS["causal"], "tools_used": used}
 
-    # 4. Stock / index quote
-    candidates = re.findall(r"\b[A-Z][A-Z&\-]{2,14}\b", q)
-    lookup = None
-    if candidates:
-        lookup = candidates[0]
-    else:
-        m = re.search(r"(?:about|of|is|for|price|on)\s+([a-z][a-z .&]{2,30}?)(?:\s+(?:stock|share|price|good|today|now)|\?|$)", ql)
-        if m:
-            phrase = m.group(1).strip()
+    # 4. Stock / index quote: try explicit tickers first, then a name search
+    stop = {"what", "whats", "is", "the", "of", "for", "about", "price", "prices", "share", "shares", "stock", "stocks",
+            "today", "now", "how", "doing", "tell", "me", "show", "a", "an", "on", "quote", "current", "latest",
+            "good", "buy", "should", "i", "it", "rate", "value", "please", "trading", "at", "and", "in", "to", "with"}
+
+    async def _lookups():
+        for c in re.findall(r"\b[A-Z][A-Z&\-]{2,14}\b", q):
+            yield c
+        words = [w for w in re.findall(r"[a-z&]+", ql) if w not in stop]
+        if words:
             used.append("search_symbol")
-            for attempt in dict.fromkeys([phrase, phrase[:10], phrase[:6]]):
-                if len(attempt) < 3:
-                    continue
+            for attempt in dict.fromkeys(a for a in [" ".join(words)] + sorted(set(words), key=len, reverse=True) if len(a) >= 3):
                 try:
                     found = await market.search(attempt)
                 except Exception:
                     found = []
                 if found:
-                    lookup = found[0]["symbol"]
-                    break
-    if lookup:
+                    yield found[0]["symbol"]
+                    return
+
+    async for lookup in _lookups():
         try:
             d = await market.stock_detail(lookup)
-            used.append("get_stock_stats")
-            ccy = d.get("currency", "INR")
-            perf = d.get("performance") or {}
-            perf_txt = ", ".join(f"{k} {v:+.1f}%" for k, v in perf.items())
+        except Exception:
+            continue
+        if not d.get("price"):
+            continue
+        used.append("get_stock_stats")
+        ccy = d.get("currency", "INR")
+        perf = d.get("performance") or {}
+        perf_txt = ", ".join(f"{k} {v:+.1f}%" for k, v in perf.items())
+        try:
             headlines = (await news.search(d.get("short_name") or d.get("name") or lookup, 3))["items"]
             used.append("get_news")
-            hl = "\n".join(f"- {h['title']} ({h['source']}, sentiment {h['sentimentScore']:+d})" for h in headlines)
-            text = (f"**{d.get('name')}** ({lookup}) is at **{_money(d.get('price'), ccy)}** ({d.get('change_pct_str', '')}) · market {d.get('market_state')}.\n"
-                    f"Day range {_money(d.get('day_low'), ccy)} – {_money(d.get('day_high'), ccy)}, 52-week {_money(d.get('low_52w'), ccy)} – {_money(d.get('high_52w'), ccy)}.\n"
-                    f"Returns: {perf_txt or 'n/a'}. Annualised volatility {d.get('volatility_1y') or 'n/a'}%.\n"
-                    + (f"\nRecent headlines:\n{hl}\n" if hl else "")
-                    + "\nThis is educational analysis, not investment advice.")
-            return {"reply": text, "tab": "stockDetail", "tabName": TABS["stockDetail"], "symbol": lookup, "tools_used": used}
         except Exception:
-            pass
+            headlines = []
+        hl = "\n".join(f"- {h['title']} ({h['source']}, sentiment {h['sentimentScore']:+d})" for h in headlines)
+        text = (f"**{d.get('name')}** ({lookup}) is at **{_money(d.get('price'), ccy)}** ({d.get('change_pct_str', '')}) · market {d.get('market_state')}.\n"
+                f"Day range {_money(d.get('day_low'), ccy)} – {_money(d.get('day_high'), ccy)}, 52-week {_money(d.get('low_52w'), ccy)} – {_money(d.get('high_52w'), ccy)}.\n"
+                f"Returns: {perf_txt or 'n/a'}. Annualised volatility {d.get('volatility_1y') or 'n/a'}%.\n"
+                + (f"\nRecent headlines:\n{hl}\n" if hl else "")
+                + "\nThis is educational analysis, not investment advice.")
+        return {"reply": text, "tab": "stockDetail", "tabName": TABS["stockDetail"], "symbol": lookup, "tools_used": used}
 
     # 5. News
     if re.search(r"news|headline|happening|market today|sentiment", ql):
