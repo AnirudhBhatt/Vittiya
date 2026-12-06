@@ -221,7 +221,8 @@ export class Speaker {
         blob = await next!;
       } catch (e) {
         if (ctrl.signal.aborted) return;
-        if (e instanceof ApiError && e.status === 429) naturalBlockedUntil = Date.now() + 10 * 60 * 1000;
+        // Quota used up or voice not enabled on the server: use the device voice for a while.
+        if (e instanceof ApiError) naturalBlockedUntil = Date.now() + 10 * 60 * 1000;
         return this.speakDevice(clips.slice(i), ctrl);
       }
       next = i + 1 < clips.length ? fetchClip(clips[i + 1]) : null;
