@@ -336,6 +336,39 @@ export interface HistoryEntry {
   at: number;
 }
 
+export interface ListedStock {
+  symbol: string;
+  name: string;
+  series: string;
+  board: 'Mainboard' | 'SME';
+  listed_on: string | null;
+  isin: string;
+  face_value: number | null;
+  industry: string | null;
+  last?: {
+    open: number | null; high: number | null; low: number | null; close: number | null; prev_close: number | null;
+    change_pct: number | null; volume: number; turnover_cr: number; trades: number;
+  };
+}
+
+export interface MarketMover { symbol: string; name: string; board: string; close: number; change_pct: number }
+
+export interface StockUniverse {
+  items: ListedStock[];
+  total: number;
+  page: number;
+  pages: number;
+  size: number;
+  session_date: string | null;
+  industries: [string, number][];
+  market: {
+    listed: number; mainboard: number; sme: number; traded: number;
+    advancing: number; declining: number; unchanged: number;
+    top_gainers: MarketMover[]; top_losers: MarketMover[];
+  };
+  source: string;
+}
+
 /* ------------------------------------------------------------- endpoints */
 
 export const api = {
@@ -363,6 +396,12 @@ export const api = {
   newsSearch: (q: string, limit = 12) =>
     get<{ items: NewsArticle[]; stale: boolean }>(`/api/news/search?q=${encodeURIComponent(q)}&limit=${limit}`),
   ipos: () => get<IPOFeed>('/api/ipos'),
+  universe: (p: { q?: string; board?: string; industry?: string; sort?: string; order?: string; page?: number; size?: number }) =>
+    get<StockUniverse>(
+      `/api/universe?${new URLSearchParams(
+        Object.entries(p).filter(([, v]) => v !== undefined && v !== '').map(([k, v]) => [k, String(v)])
+      ).toString()}`
+    ),
   simulate: (query: string, shocks?: { node: string; direction: number; magnitude: number }[]) =>
     post<Simulation>('/api/simulate', { query, shocks }),
   liveScenarios: () => get<{ scenarios: LiveScenario[]; as_of: number }>('/api/causal/live'),

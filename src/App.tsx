@@ -4,6 +4,7 @@ import {
   Bot,
   Brain,
   Calculator,
+  Database,
   DollarSign,
   Flame,
   Globe,
@@ -42,12 +43,14 @@ const CurrencyConverterHub = lazy(() => import('./components/modules/forex/Curre
 const CommoditiesExchange = lazy(() => import('./components/modules/commodities/CommoditiesExchange').then((m) => ({ default: m.CommoditiesExchange })));
 const IPOsHub = lazy(() => import('./components/modules/ipo/IPOsHub').then((m) => ({ default: m.IPOsHub })));
 const CausalBrainHub = lazy(() => import('./components/modules/brain/CausalBrainHub').then((m) => ({ default: m.CausalBrainHub })));
+const AllStocks = lazy(() => import('./components/modules/stocks/AllStocks').then((m) => ({ default: m.AllStocks })));
 const MyHistory = lazy(() => import('./components/modules/history/MyHistory').then((m) => ({ default: m.MyHistory })));
 const AIChatAssistant = lazy(() => import('./components/modules/ai-assistant/AIChatAssistant').then((m) => ({ default: m.AIChatAssistant })));
 
 const TABS = [
   { key: 'masterDashboard', label: 'Dashboard', icon: Sparkles },
   { key: 'dashboard', label: 'Explore Stocks', icon: LayoutDashboard },
+  { key: 'allStocks', label: 'All Stocks', icon: Database },
   { key: 'news', label: 'News Radar', icon: Newspaper },
   { key: 'causal', label: 'Causal DAG', icon: Network },
   { key: 'brain', label: 'Causal Brain', icon: Brain },
@@ -216,6 +219,7 @@ export function App() {
           {activeTab === 'stockDetail' && <StockDetailView symbol={selectedSymbol} onBack={() => setActiveTab('dashboard')} />}
           {activeTab === 'brain' && <CausalBrainHub onSimulate={simulateHeadline} onSelectStock={selectStock} />}
           {activeTab === 'causal' && <CausalGraphFlow initialQuery={simQuery} onSelectStock={selectStock} />}
+          {activeTab === 'allStocks' && <AllStocks onSelectStock={selectStock} />}
           {activeTab === 'ipos' && <IPOsHub />}
           {activeTab === 'news' && (
             <NewsHub

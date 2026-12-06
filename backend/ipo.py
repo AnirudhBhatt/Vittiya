@@ -96,7 +96,7 @@ def _map_live(it: Dict[str, Any]) -> Dict[str, Any]:
 
 async def _load_live() -> Dict[str, Any]:
     key = os.environ["IPOGURU_API_KEY"]
-    r = await client().get(f"{API}/ipos", params={"months": 2}, headers={"X-API-KEY": key}, timeout=15)
+    r = await client().get(f"{API}/ipos", params={"months": 0}, headers={"X-API-KEY": key}, timeout=15)
     if r.status_code != 200:
         raise RuntimeError(f"IPO API {r.status_code}")
     data = r.json()

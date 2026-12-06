@@ -19,6 +19,7 @@ import ipo
 import market
 import news
 import store
+import universe
 from symbols import COMMODITIES, COUNTRY_INDICES, FX_PAIRS, NIFTY50, TICKER_STRIP
 
 app = FastAPI(title="VITTIYA API", version="2.0.0",
@@ -43,6 +44,7 @@ app.add_middleware(GZipMiddleware, minimum_size=1024)
 # ---------------------------------------------------------------------------
 _CDN_TTL = [
     ("/api/ipos", 9000),
+    ("/api/universe", 600),
     ("/api/news", 120),
     ("/api/causal/live", 120),
     ("/api/search", 600),
@@ -236,6 +238,13 @@ async def news_search(q: str = Query(..., min_length=2, max_length=80), limit: i
 # ---------------------------------------------------------------------------
 # IPOs
 # ---------------------------------------------------------------------------
+@app.get("/api/universe")
+async def get_universe(q: str = "", board: str = "all", industry: str = "", sort: str = "turnover",
+                       order: str = "desc", page: int = 1, size: int = 50):
+    """Every NSE-listed stock (Mainboard and SME) with the latest session's prices."""
+    return await _safe(universe.listing(q, board, industry, sort, order, page, size), "Stock list")
+
+
 @app.get("/api/ipos")
 async def ipos(response: Response):
     data = await ipo.list_ipos()
