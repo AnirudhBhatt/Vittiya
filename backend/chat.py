@@ -103,6 +103,20 @@ def _slim_quote(q: Dict[str, Any]) -> Dict[str, Any]:
     return {k: q.get(k) for k in ("symbol", "yf_symbol", "price", "prev_close", "change_pct_str", "market_state", "stale")}
 
 
+async def _ipo_feed() -> Dict[str, Any]:
+    """IPO data via the site's own CDN-cached endpoint when deployed, so assistant
+    questions never spend extra calls from the IPO provider's daily quota."""
+    host = os.getenv("VERCEL_PROJECT_PRODUCTION_URL")
+    if host:
+        try:
+            r = await market.client().get(f"https://{host}/api/ipos", timeout=15)
+            if r.status_code == 200:
+                return r.json()
+        except Exception:
+            pass
+    return await ipo.list_ipos()
+
+
 async def run_tool(name: str, args: Dict[str, Any]) -> Any:
     try:
         if name == "get_quote":
@@ -139,11 +153,12 @@ async def run_tool(name: str, args: Dict[str, Any]) -> Any:
                     "winners": [(s["label"], s["impact"]) for s in r["winners"]],
                     "losers": [(s["label"], s["impact"]) for s in r["losers"]]}
         if name == "get_ipos":
-            data = await ipo.list_ipos()
+            data = await _ipo_feed()
             status = (args.get("status") or "all").lower()
-            items = data["items"]
+            items = data.get("items", [])
             if status != "all":
-                items = [i for i in items if i["status"].lower().startswith(status[:4])]
+                wanted = {"open": {"ACTIVE", "OPEN"}, "upcoming": {"UPCOMING"}, "closed": {"CLOSED"}}.get(status, {status.upper()})
+                items = [i for i in items if str(i.get("status", "")).upper() in wanted]
             return {"source": data["source"], "as_of": data.get("as_of"),
                     "items": [{k: i.get(k) for k in ("companyName", "category", "status", "priceBand", "gmp", "gmpPercentage",
                                                      "biddingDates", "subscriptionTimes")} for i in items[:12]]}

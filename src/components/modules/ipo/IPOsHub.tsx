@@ -192,7 +192,7 @@ export const IPOsHub: React.FC = () => {
                     </a>
                   )}
                 </div>
-                <p className="text-[10px] text-[var(--text-muted)]">Applications are made through your broker or bank (UPI/ASBA). VITTIYA only keeps your own tracking list in this browser.</p>
+                <p className="text-[10px] text-[var(--text-muted)]">Applications are made through your broker or bank (UPI/ASBA). VITTIYA only keeps your own tracking list, saved under your sync code (see My History).</p>
               </div>
             )}
 

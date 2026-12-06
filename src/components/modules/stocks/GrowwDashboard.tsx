@@ -128,7 +128,7 @@ export const GrowwDashboard: React.FC<Props> = ({ onSelectStock, onNavigateTab }
           <div className="groww-card p-5 space-y-3">
             <div className="flex items-center justify-between">
               <h3 className="font-bold text-sm flex items-center gap-1.5"><Star className="w-4 h-4 text-[var(--warn)]" /> Your watchlist</h3>
-              <span className="text-[11px] text-[var(--text-muted)]">saved in this browser</span>
+              <span className="text-[11px] text-[var(--text-muted)]">synced to My History</span>
             </div>
             {watchlist.length === 0 && (
               <p className="text-xs text-[var(--text-secondary)]">Open any stock and tap “Add to watchlist” to track it here.</p>

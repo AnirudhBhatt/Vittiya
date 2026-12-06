@@ -80,7 +80,7 @@ export const PortfolioStressTester: React.FC<Props> = ({ onSelectStock }) => {
           <div className="groww-card p-5 space-y-3">
             <div className="flex items-center justify-between">
               <h3 className="font-bold text-sm">Your holdings</h3>
-              <span className="text-[11px] text-[var(--text-muted)]">saved in this browser</span>
+              <span className="text-[11px] text-[var(--text-muted)]">synced to My History</span>
             </div>
             <form onSubmit={add} className="grid grid-cols-[1fr_70px_80px_auto] gap-2">
               <input className="input" placeholder="Symbol (e.g. TCS)" value={draft.symbol} onChange={(e) => setDraft({ ...draft, symbol: e.target.value })} aria-label="Symbol" />
