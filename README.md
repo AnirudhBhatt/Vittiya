@@ -6,7 +6,16 @@ VITTIYA is a web terminal for Indian and global markets. It combines live prices
 
 **Live app:** https://vittiya.vercel.app · **Docs:** [API reference](docs/API.md) · [Algorithms and formulas](docs/ALGORITHMS.md)
 
-<!-- screenshots -->
+| | |
+| :---: | :---: |
+| ![Dashboard](docs/screenshots/dashboard.jpg) | ![Market heatmap](docs/screenshots/heatmap.jpg) |
+| **Dashboard:** indices, breadth, the Nifty 50 heatmap and the analysed news wire | **Market heatmap:** every index member by sector, sized by value traded |
+| ![Causal DAG](docs/screenshots/causal.jpg) | ![Causal Brain](docs/screenshots/brain.jpg) |
+| **Causal DAG:** a scenario propagated through drivers and sectors, with scores | **Causal Brain:** today's headlines run through the causal engine |
+| ![Stock detail](docs/screenshots/stock.jpg) | ![Technical screeners](docs/screenshots/screens.jpg) |
+| **Stock detail:** candles from 1D to 5Y with SMA and RSI | **Screeners:** eleven technical screens over 250 stocks |
+
+<sub>Screens captured from the live app during NSE trading hours.</sub>
 
 ---
 

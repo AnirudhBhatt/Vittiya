@@ -58,10 +58,10 @@ chrome-data/
 .ruff_cache/
 backend/.data/
 
-# Academic submission material, kept locally (report, synopsis, slides, viva notes)
+# Local documents that are not part of the source
 *.docx
 *.pptx
 PRESENTATION_SPEECH_GUIDE.md
 PROJECT_DEFENSE_NOTES.md
-diagrams/
-screenshots/
+/diagrams/
+/screenshots/
