@@ -74,7 +74,7 @@
 **Highlights:** server-side data access (no browser proxies), caching with labelled stale values, O(V + E) graph traversal.
 
 ### Slide 7: Tools and technologies
-> "Frontend: React 19 with TypeScript, Vite 8 and Tailwind CSS 4. Backend: Python FastAPI with async HTTP. Database: Neon Postgres. Hosting: Vercel, free tier, with the backend as a serverless function. AI: an open-weight language model, Whisper speech recognition and a neural voice through Groq's free tier."
+> "Frontend: React 19 with TypeScript, Vite 8 and Tailwind CSS 4. Backend: Python FastAPI with async HTTP. Database: Neon Postgres. Hosting: Vercel, free tier, with the backend as a serverless function. AI: two open-weight language models working together, GPT-OSS 120B to research and draft and Qwen 3.8 27B to cross-check, plus Whisper speech recognition and a neural voice, all through Groq's free tier."
 
 ---
 
@@ -86,7 +86,7 @@
 > - **Heatmap:** every index stock as a tile grouped by sector, sized by money traded and coloured by today's move, with hover details, sector strength and top movers.
 > - **Screeners:** breakouts, RSI, MACD, 52-week highs and lows and volume shockers across 250 stocks.
 > - **Causal DAG:** type 'crude spikes to 110 dollars' and watch the shock flow to paints, aviation and oil marketing companies, with formulas.
-> - **VITTIYA Live:** press Alt + V and ask by voice; it answers and acts, for example placing a paper trade."
+> - **VITTIYA Live:** press Alt + V and ask by voice; it answers and acts, for example placing a paper trade. Then follow up with 'and TCS?' or 'compare them': voice and chat share one conversation, and you can say a question in parts."
 
 **Demo tip:** open the heatmap and the causal DAG first; they are the most visual.
 
@@ -122,7 +122,7 @@
 **Anirudh / Pranav:** "We model the economy as a directed acyclic graph of drivers, channels and sectors. A scenario sets shocks on driver nodes, and we propagate them in topological order: each edge multiplies by its elasticity and a damping factor of 0.85. Then risk is 100 × tanh of the summed negative sector impacts divided by three, opportunity uses the positive impacts, and confidence is the mean of 0.92 to the power of hops, nudged by live prices."
 
 ### Q3. How does the agent avoid making things up?
-**Anirudh:** "It answers only from tool results. It calls live tools for quotes, news, screens and simulations, cites only the sources those tools return, and if the model is unavailable a deterministic fallback answers from the same live tools. If it claims to have done an action without calling the tool, it is made to call it."
+**Anirudh:** "It answers only from tool results. It calls live tools for quotes, news, screens and simulations, and cites only the sources those tools return. Then a second model from a different family, Qwen, checks the draft from GPT-OSS against the tool evidence and the conversation, and can correct it; we only accept a correction that adds no new links and no unsupported figures. If no model is available, a deterministic fallback answers from the same live tools, and if the agent claims an action without calling the tool, it is made to call it."
 
 ### Q4. What does the paper trading review measure?
 **Pranav:** "It replays your orders first in, first out, then measures win rate, payoff ratio, profit factor, holding periods, concentration and habits such as averaging down or buying after a 3% rise, and compares your return with the Nifty 50 over the same period. These combine into a score from 0 to 100."

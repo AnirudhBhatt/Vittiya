@@ -629,17 +629,39 @@ VOICE_TOOLS = {"technical_screen", "get_quote", "get_news", "market_overview", "
 
 
 def _retry_after(r: Any) -> Optional[float]:
-    """Seconds the provider asks us to wait, from the header or the error text."""
+    """Seconds the provider asks us to wait, from the header or the error text ("try again in 2m30.5s")."""
     try:
         h = r.headers.get("retry-after")
         if h:
-            return min(float(h), 30.0)
-        m = re.search(r"try again in ([\d.]+)(ms|s)", r.text)
-        if m:
-            return float(m.group(1)) / (1000 if m.group(2) == "ms" else 1)
+            return float(h)
+        m = re.search(r"try again in (?:(\d+)h)?(?:(\d+)m(?!s))?(?:([\d.]+)(ms|s))?", r.text)
+        if m and any(m.groups()):
+            secs = int(m.group(1) or 0) * 3600 + int(m.group(2) or 0) * 60
+            if m.group(3):
+                secs += float(m.group(3)) / (1000 if m.group(4) == "ms" else 1)
+            return secs
     except Exception:
         return None
     return None
+
+
+def _limit_kind(r: Any) -> str:
+    """Which free-tier limit was hit (requests or tokens, per minute or per day), without the account details."""
+    m = re.search(r"\((RPM|RPD|TPM|TPD|ASH|ASD)\)", getattr(r, "text", "") or "")
+    return f" {m.group(1)}" if m else ""
+
+
+# Models that recently hit a rate limit are skipped until the provider says they are free again.
+_COOLDOWN: Dict[str, float] = {}
+
+
+def _cool(model: str, r: Any) -> None:
+    delay = _retry_after(r)
+    _COOLDOWN[model] = time.time() + min(delay if delay is not None else 20.0, 3600.0)
+
+
+def _ready(model: str) -> bool:
+    return _COOLDOWN.get(model, 0.0) <= time.time()
 
 
 async def _complete(p: Dict[str, Any], messages: List[Dict[str, Any]], use_tools: bool = True,
@@ -650,6 +672,7 @@ async def _complete(p: Dict[str, Any], messages: List[Dict[str, Any]], use_tools
         ids = await _available_models(p)
         if ids:
             models = [m for m in models if m in ids] or models
+    models = [m for m in models if _ready(m)] or models
     waited = 0.0
     for model in models:
         body: Dict[str, Any] = {"model": model, "messages": messages, "temperature": 0.2, "max_tokens": max_tokens}
@@ -670,9 +693,12 @@ async def _complete(p: Dict[str, Any], messages: List[Dict[str, Any]], use_tools
         if r.status_code == 200:
             p["used_model"] = model
             return r.json()["choices"][0]["message"]
-        errors.append(f"{model.split('/')[-1]} {r.status_code}")
-        p.setdefault("skipped", []).append(f"{model.split('/')[-1]} {r.status_code}")
-        if r.status_code in (400, 401, 403):
+        if r.status_code == 429:
+            _cool(model, r)
+        note = f"{model.split('/')[-1]} {r.status_code}{_limit_kind(r)}"
+        errors.append(note)
+        p.setdefault("skipped", []).append(note)
+        if r.status_code in (401, 403):
             break
     raise RuntimeError("models busy: " + ", ".join(errors))
 
@@ -889,7 +915,7 @@ async def reviewer_models(p: Dict[str, Any], drafter: str) -> List[str]:
     ids = await _available_models(p)
     if not ids:
         return []
-    pool = [m for m in REVIEWERS if m in ids and m != drafter]
+    pool = [m for m in REVIEWERS if m in ids and m != drafter and _ready(m)]
     return [m for m in pool if _family(m) != _family(drafter)] + [m for m in pool if _family(m) == _family(drafter)]
 
 
@@ -970,7 +996,7 @@ async def _review(p: Dict[str, Any], reviewer: str, turns: List[Dict[str, str]],
         "messages": [{"role": "system", "content": REVIEW_PROMPT.format(style=REVIEW_STYLE[voice])}, {"role": "user", "content": user}]}
     extra: Dict[str, Any] = {}
     if reviewer.startswith("qwen/"):
-        extra = {"reasoning_effort": "none" if voice else "low"}
+        extra = {"reasoning_effort": "none"}
     elif reviewer.startswith("openai/gpt-oss"):
         extra = {"reasoning_effort": "low", "include_reasoning": False}
     headers = {"Authorization": f"Bearer {p['key']}"}
@@ -979,6 +1005,8 @@ async def _review(p: Dict[str, Any], reviewer: str, turns: List[Dict[str, str]],
         # The model does not take the reasoning settings: ask again without them.
         r = await market.client().post(f"{p['base']}/chat/completions", json=body, headers=headers, timeout=timeout - (time.time() - started))
     secs = round(time.time() - started, 1)
+    if r.status_code == 429:
+        _cool(reviewer, r)
     if r.status_code != 200:
         return {"status": "busy" if r.status_code == 429 else "unavailable", "code": r.status_code, "seconds": secs}
     data = _json_obj(r.json()["choices"][0]["message"].get("content") or "")
@@ -1009,16 +1037,18 @@ async def chat(messages: List[Dict[str, str]], code: Optional[str] = None, voice
     started = time.time()
     system = SYSTEM_PROMPT + (VOICE_PROMPT if voice else
                               "\n- You can also operate the app with the app_ tools (open screens, open a stock, paper orders, watchlist, scenarios, theme) when the user asks you to do something.")
-    system += f"\n\nCurrent date and time: {datetime.now(IST):%A, %d %B %Y, %H:%M} IST."
+    # The system prompt and tool list stay byte-identical between requests, so the provider can reuse them from its
+    # prompt cache (cached tokens do not count against the free tier's limits). Anything that changes goes after them.
+    context = f"(Context from the app, not a question.) Current date and time: {datetime.now(IST):%A, %d %B %Y, %H:%M} IST."
     if digest:
-        system += "\n\n" + digest
+        context += "\n\n" + digest
     question = turns[-1]["content"]
     history = turns
     if voice:
         # Models follow a reminder on the latest turn more reliably than one buried in the system prompt.
         history = [*turns[:-1], {"role": "user", "content": question
                                  + "\n\n(Voice reply: speak it in 2-5 natural sentences, no lists or markdown; use app_ tools for any action.)"}]
-    convo: List[Dict[str, Any]] = [{"role": "system", "content": system}, *history]
+    convo: List[Dict[str, Any]] = [{"role": "system", "content": system}, {"role": "user", "content": context}, *history]
     used: List[str] = []
     steps: List[Dict[str, Any]] = []
     titles: Dict[str, str] = {}

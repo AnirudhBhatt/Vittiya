@@ -31,7 +31,7 @@
 - **NSE Indices constituent lists:** members and sectors of the Nifty 50, Next 50, Midcap 150, Bank and IT indices for the heatmap and screeners.
 - **News RSS:** Economic Times, Moneycontrol, Mint, NDTV Profit and topic searches on Google News.
 - **IPO Guru API:** IPOs (Mainboard and SME) with GMP and subscription.
-- **Groq API (free tier):** the language model for the agent, Whisper for speech to text, Orpheus for a natural voice.
+- **Groq API (free tier):** GPT-OSS 120B drafts the agent's answers and Qwen 3.8 27B cross-checks them, Whisper for speech to text, Orpheus for a natural voice.
 
 ### C. Core algorithms (details in `ALGORITHMS_README.md`)
 1. **Causal shock propagation:** a weighted DAG of 51 nodes and 79 edges, traversed in topological order (Kahn's algorithm, O(V + E)) with 0.85 damping per hop; impact, risk and opportunity scores as `100 × tanh(Σ / 3)`; confidence from `0.92^hops`, adjusted by live prices.
@@ -40,8 +40,8 @@
 4. **Squarified treemap** for the sector heatmap, weighted by traded value.
 5. **Paper trading review:** FIFO replay of orders, win rate, payoff ratio, profit factor, holding periods, concentration, habits and a 0 to 100 score against the Nifty 50.
 6. **Market session engine:** per-venue timezones and hours plus a 45-minute freshness check, so holidays read as closed.
-7. **Agent loop:** plan, parallel tool calls, check, answer with sources, with retry on rate limits and a deterministic fallback.
-8. **Voice activity detection:** RMS level against a learned noise floor to detect when the user stops speaking.
+7. **Agent loop:** conversation memory (recent turns word for word, older ones summarised), plan, parallel tool calls, answer with sources, then a second model from another family cross-checks the draft against the evidence; retry on rate limits and a deterministic fallback.
+8. **Voice activity detection:** RMS level against a learned noise floor to detect when the user stops speaking, with extra time after the first words, waiting for the rest of a sentence that trails off, and listening while the agent works so a question can be given in parts.
 
 ---
 
@@ -110,6 +110,6 @@ Polling pauses while the browser tab is hidden.
 ### Points to highlight in the viva
 1. **Causal reasoning, not only correlation.** Screeners show a stock's ratios; VITTIYA shows how a shock such as a Red Sea disruption moves crude, then paint input costs, then paint makers' margins, with the path, lag and reasons visible.
 2. **Everything is live and honest.** Every price, headline and IPO figure is fetched live and anything unavailable is shown as unavailable.
-3. **An agent that acts.** The assistant plans, calls live tools in parallel, cites sources and can operate the app by voice: open screens, place paper orders, edit the watchlist, run scenarios.
+3. **An agent that acts and remembers.** The assistant plans, calls live tools in parallel, cites sources, has a second model check every answer, follows the conversation across voice and text ("and TCS?", "compare them") and can operate the app by voice: open screens, place paper orders, edit the watchlist, run scenarios.
 4. **Practice with feedback.** Paper trading reviews your behaviour (averaging down, chasing rallies, holding losers) and compares you with the Nifty 50.
 5. **Zero cost.** Built and hosted entirely on free tiers.

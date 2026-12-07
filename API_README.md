@@ -17,7 +17,7 @@ All responses are JSON unless stated otherwise. Market data is always fetched li
 | News | Economic Times, Moneycontrol, Mint, NDTV Profit RSS and topic searches on Google News RSS | news, causal live scenarios, agent |
 | IPOs and grey market premium | IPO Guru developer API (free key) | ipos |
 | Reference summaries | Wikipedia REST API | agent web reference tool |
-| Language model, speech to text, text to speech | Groq API (free tier): `openai/gpt-oss-120b` with smaller backups, `whisper-large-v3-turbo`, `canopylabs/orpheus-v1-english` | chat, voice |
+| Language model, speech to text, text to speech | Groq API (free tier): `openai/gpt-oss-120b` drafts with backups, `qwen/qwen3.8-27b` cross-checks, `whisper-large-v3-turbo`, `canopylabs/orpheus-v1-english` | chat, voice |
 | User data | Postgres (Neon free tier) or a local SQLite file | state, history |
 
 ---
@@ -50,7 +50,7 @@ All responses are JSON unless stated otherwise. Market data is always fetched li
 
 ### Health
 
-`GET /api/health` returns `status`, `time`, the configured language model, whether the IPO feed is connected and which state store is in use.
+`GET /api/health` returns `status`, `time`, the configured language model (`llm`), the model that cross-checks its answers (`reviewer`), whether the IPO feed is connected and which state store is in use.
 
 ### Quotes and stocks
 
@@ -107,8 +107,8 @@ Screen keys: `breakout_20d`, `breakdown_20d`, `macd_bull`, `macd_bear`, `rsi_ove
 
 | Route | Description |
 | :--- | :--- |
-| `POST /api/chat` | Body `{"messages": [{"role": "user", "content": "..."}], "code": "<sync code, optional>", "voice": false}`. Returns `reply` (markdown with sources), `steps` (tools run), `tools_used`, `tab` and `tabName` (the screen to open), `actions` (app actions for the client to carry out: open a tab or stock, place a paper order, edit the watchlist, run a scenario, switch theme), `model` and `models_skipped`. With `voice: true` the reply is short and spoken-style. |
-| `POST /api/voice/transcribe?lang=en` | Raw audio body (webm, ogg, mp4 or wav, up to 8 MB, content type set to the audio type). Returns `{"text": "..."}`. |
+| `POST /api/chat` | Body `{"messages": [{"role": "user", "content": "..."}, ...], "code": "<sync code, optional>", "voice": false}`. Send the conversation so far, oldest first (up to 30 messages; the app sends the latest 24): the latest turns are used word for word and older ones as a short summary, so follow-ups resolve. Returns `reply` (markdown with sources), `steps` (tools run, plus the cross-check), `tools_used`, `tab` and `tabName` (the screen to open), `actions` (app actions for the client to carry out: open a tab or stock, place a paper order, edit the watchlist, run a scenario, switch theme), `team` (`drafter`, `reviewer` and `verdict`: `ok`, `revised`, `kept` or `unavailable`), `model` and `models_skipped`. With `voice: true` the reply is short and spoken-style. |
+| `POST /api/voice/transcribe?lang=en` | Raw audio body (webm, ogg, mp4 or wav, up to 8 MB, content type set to the audio type). Returns `{"text": "..."}`, leaving out segments Whisper marks as probably not speech. |
 | `POST /api/voice/speak` | Body `{"text": "...", "voice": "hannah"}` (up to 400 characters; voices `hannah`, `diana`, `autumn`, `troy`, `daniel`, `austin`). Returns `audio/wav`. The client falls back to the browser's own speech when this is unavailable. |
 
 ### Paper trading
@@ -135,6 +135,7 @@ A sync code (`xxxx-xxxx-xxxx-xxxx`, lowercase letters and digits) identifies a u
 | :--- | :--- |
 | `GROQ_API_KEY` | Language model, speech to text and natural voice. Without it the assistant answers from live tools and the browser's speech is used. |
 | `LLM_BASE_URL`, `LLM_API_KEY`, `LLM_MODEL` | Any other OpenAI-compatible provider. |
+| `LLM_REVIEW_MODEL`, `LLM_REVIEW` | Optional: the model that cross-checks answers, or `LLM_REVIEW=off` to skip the check. |
 | `IPOGURU_API_KEY` | IPO and GMP feed. |
 | `DATABASE_URL` | Postgres for user data (SQLite locally when unset). |
 | `ALLOWED_ORIGINS` | Extra browser origins when the API is hosted separately. |
