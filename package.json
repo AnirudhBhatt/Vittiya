@@ -1,13 +1,21 @@
 {
-  "name": "major-project",
+  "name": "vittiya",
   "private": true,
-  "version": "0.0.0",
+  "version": "1.0.0",
+  "description": "Economic intelligence terminal for Indian and global markets: live data, sector heatmap, technical screeners, causal shock analysis, analysed news, IPOs, paper trading and a voice research agent.",
+  "author": "Anirudh Bhatt",
+  "homepage": "https://vittiya.vercel.app",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/AnirudhBhatt/Vittiya.git"
+  },
   "type": "module",
   "scripts": {
     "dev": "vite",
     "build": "tsc -b && vite build",
     "lint": "oxlint",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "typecheck": "tsc -b"
   },
   "dependencies": {
     "@xyflow/react": "^12.11.2",

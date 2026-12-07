@@ -29,11 +29,25 @@ __pycache__/
 backend/.venv/
 .venv/
 
-# Environment and deployment
+# Environment, secrets and deployment
 .env
 .env.*
 !.env.example
+*.pem
+*.key
+*.p12
 .vercel
+
+# Local databases and caches
+*.db
+*.sqlite
+*.sqlite3
+.pytest_cache/
+.mypy_cache/
+coverage/
+playwright-report/
+test-results/
+Thumbs.db
 
 # Local working notes and one-off helper scripts (not part of the app)
 /*.py

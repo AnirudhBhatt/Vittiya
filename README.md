@@ -1,5 +1,7 @@
 # VITTIYA: Economic Intelligence Terminal
 
+[![CI](https://github.com/AnirudhBhatt/Vittiya/actions/workflows/ci.yml/badge.svg)](https://github.com/AnirudhBhatt/Vittiya/actions/workflows/ci.yml) [![Live app](https://img.shields.io/badge/live-vittiya.vercel.app-00D09C)](https://vittiya.vercel.app) ![React 19](https://img.shields.io/badge/React-19-61DAFB) ![FastAPI](https://img.shields.io/badge/FastAPI-Python-009688)
+
 VITTIYA is a web terminal for Indian and global markets. It combines live prices and charts, a sector heatmap, technical screeners, an analysed news feed, a causal graph that traces how a macro shock moves through sectors and stocks, IPO tracking with grey market premium data, portfolio stress testing, paper trading, and a research agent you can type or talk to that answers from live data and operates the app.
 
 **Live app:** https://vittiya.vercel.app
@@ -146,12 +148,14 @@ Optional keys go in the backend environment (see `.env.example`):
 | `ALLOWED_ORIGINS` | Allowed browser origins when the API is hosted on a different domain. |
 | `VITE_API_BASE_URL` | Frontend setting for a separately hosted API. Leave empty when both are on one domain. |
 
-Checks:
+Checks (the same ones run by GitHub Actions on every push):
 
 ```bash
 npm run lint
 npm run build
 ```
+
+Keys are read only from the environment. Copy `.env.example` to `.env` for local work; `.env` files, databases and virtual environments are excluded by `.gitignore` and must never be committed.
 
 ---
 

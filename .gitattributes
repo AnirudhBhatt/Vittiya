@@ -1,0 +1,7 @@
+* text=auto eol=lf
+*.png binary
+*.jpg binary
+*.docx binary
+*.pptx binary
+*.pdf binary
+package-lock.json linguist-generated=true
