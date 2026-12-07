@@ -647,8 +647,16 @@ def _retry_after(r: Any) -> Optional[float]:
 
 def _limit_kind(r: Any) -> str:
     """Which free-tier limit was hit (requests or tokens, per minute or per day), without the account details."""
-    m = re.search(r"\((RPM|RPD|TPM|TPD|ASH|ASD)\)", getattr(r, "text", "") or "")
-    return f" {m.group(1)}" if m else ""
+    text = getattr(r, "text", "") or ""
+    m = re.search(r"\((RPM|RPD|TPM|TPD|ASH|ASD)\)", text)
+    if m:
+        return f" {m.group(1)}"
+    try:
+        msg = str(json.loads(text).get("error", {}).get("message") or "")
+    except Exception:
+        msg = ""
+    msg = re.sub(r"`[^`]*`|\borg_\w+|\bproject_\w+", "", msg)
+    return f" ({' '.join(msg.split())[:90]})" if msg else ""
 
 
 # Models that recently hit a rate limit are skipped until the provider says they are free again.
@@ -675,7 +683,9 @@ async def _complete(p: Dict[str, Any], messages: List[Dict[str, Any]], use_tools
     models = [m for m in models if _ready(m)] or models
     waited = 0.0
     for model in models:
-        body: Dict[str, Any] = {"model": model, "messages": messages, "temperature": 0.2, "max_tokens": max_tokens}
+        # Free-tier limits count the reply budget too, so backups (often with smaller limits) get a tighter one.
+        budget = max_tokens if model == p["model"] else min(max_tokens, 1000)
+        body: Dict[str, Any] = {"model": model, "messages": messages, "temperature": 0.2, "max_tokens": budget}
         if use_tools:
             # Voice turns send a smaller toolset: fewer tokens per call, so the free tier's per-minute budget lasts longer.
             body["tools"] = ([t for t in TOOLS if t["function"]["name"] in VOICE_TOOLS] if voice else TOOLS) + APP_TOOLS
@@ -1059,7 +1069,8 @@ async def chat(messages: List[Dict[str, str]], code: Optional[str] = None, voice
         text = _name_links(text, titles)
         drafter = p.get("used_model", p["model"])
         team: Dict[str, Any] = {"drafter": model_label(drafter), "reviewer": None, "verdict": None}
-        worth = len(text) >= 25 and (any(fn not in APP_TOOL_NAMES for fn in used) or len(turns) > 1)
+        # Checked when the main model drafted; when it is rate limited the backups keep their budget for answering.
+        worth = drafter == p["model"] and len(text) >= 25 and (any(fn not in APP_TOOL_NAMES for fn in used) or len(turns) > 1)
         if worth and time.time() - started < (24 if voice else 34):
             known = "\n".join([*(t["content"] for t in turns), digest or "", *(res for _, _, res in evidence)])
             for reviewer in (await reviewer_models(p, drafter))[:2]:
