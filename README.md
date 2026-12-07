@@ -30,6 +30,8 @@ VITTIYA is a web terminal for Indian and global markets. It combines live prices
 
 **Mentor:** Dr. Adeeb Mansoor Ansari
 
+Developed as the B.Tech CSE (Full Stack Development) major project at the School of Computer Science, UPES, Dehradun.
+
 ---
 
 ## Features
@@ -161,12 +163,15 @@ Optional keys go in the backend environment (see `.env.example`):
 | `ALLOWED_ORIGINS` | Allowed browser origins when the API is hosted on a different domain. |
 | `VITE_API_BASE_URL` | Frontend setting for a separately hosted API. Leave empty when both are on one domain. |
 
-Checks (the same ones run by GitHub Actions on every push):
+Checks (the same ones run by GitHub Actions on every push and pull request):
 
 ```bash
-npm run lint
-npm run build
+npm run lint                                   # oxlint
+npm run build                                  # TypeScript type check and production build
+cd backend && pip install -r requirements-dev.txt && python -m pytest -q   # backend unit tests
 ```
+
+The backend tests cover the causal graph (acyclicity, trigger parsing, damping and score bounds), the technical indicators and screens, news sentiment and de-duplication, the calculators, and the handling of provider rate limits. See [CONTRIBUTING.md](CONTRIBUTING.md) for conventions.
 
 Keys are read only from the environment. Copy `.env.example` to `.env` for local work; `.env` files, databases and virtual environments are excluded by `.gitignore` and must never be committed.
 
@@ -199,6 +204,8 @@ The project deploys to Vercel's free tier as one project: the Vite build is serv
 │   ├── API.md                Full API reference
 │   ├── ALGORITHMS.md         Algorithms and formulas
 │   └── screenshots/          Screens of the live app
+├── backend/tests/            Backend unit tests (pytest)
+├── .github/                  CI workflow, issue and pull request templates
 ├── vercel.json, render.yaml  Deployment configs
 └── .env.example
 ```
@@ -208,3 +215,9 @@ The project deploys to Vercel's free tier as one project: the Vite build is serv
 ## Data and disclaimer
 
 Market data comes from public Yahoo Finance endpoints and may be delayed. Index constituents come from NSE Indices and session data from NSE and BSE bhavcopies. IPO data is provided by IPO Guru. News belongs to the respective publishers and links to the original articles. VITTIYA is an educational project; nothing in it is investment advice.
+
+---
+
+## License
+
+Copyright © 2026 Anirudh Bhatt. All rights reserved. See [LICENSE](LICENSE). Security reports: [SECURITY.md](SECURITY.md).
