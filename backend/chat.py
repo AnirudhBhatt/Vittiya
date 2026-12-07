@@ -75,10 +75,13 @@ Rules:
 - GMP means grey market premium: an unofficial pre-listing indicator, not a guarantee.
 - You are an educational research tool, not a registered adviser: present options with reasoning and risks, never instruct the user to place a trade, and end investment answers with one short line saying it is not investment advice.
 - When a part of the app helps, end with one line: `TAB: <tabKey>` using one of: """ + ", ".join(TABS) + """.
-
-""" + PROJECT_BRIEF + """
+- VITTIYA is a B.Tech CSE major project by Anirudh Bhatt's team; when the user asks about it, the details are in the app context.
 
 Today's market context comes only from tools."""
+
+ABOUT_PROJECT = re.compile(r"vittiya|this (project|app|website|site|terminal|tool|platform)|your (team|project|creator|maker|developer)|"
+                           r"who (built|made|created|developed|designed)|mentor|tech ?stack|what (can you do|are you)|who are you|"
+                           r"how (does|do) (this|the app|vittiya|you) work|causal engine|major project", re.I)
 
 TOOLS = [
     {"type": "function", "function": {
@@ -115,7 +118,7 @@ TOOLS = [
         "parameters": {"type": "object", "properties": {}}}},
     {"type": "function", "function": {
         "name": "screen_stocks",
-        "description": "Screen the full list of listed stocks (India: every NSE and BSE stock with last session price, change, volume, turnover and industry; US: every NASDAQ/NYSE stock). Use for 'top gainers', 'most traded', 'stocks in <industry>', finding small or mid caps, or finding companies by name.",
+        "description": "Screen every listed stock (India: all NSE/BSE stocks with last session price, change, volume, turnover, industry; US: all NASDAQ/NYSE). For top gainers, most traded, stocks in an industry, small or mid caps, or finding a company by name.",
         "parameters": {"type": "object", "properties": {
             "market": {"type": "string", "enum": ["india", "us"]},
             "query": {"type": "string", "description": "optional name or symbol filter"},
@@ -126,7 +129,7 @@ TOOLS = [
             "limit": {"type": "integer", "description": "1-15"}}}}},
     {"type": "function", "function": {
         "name": "technical_screen",
-        "description": "Live technical screens over Nifty 50, Next 50 and Midcap 150 stocks from daily candles: RSI oversold/overbought, MACD crosses, 20-day breakouts/breakdowns, 52-week highs/lows, volume shockers, golden/death crosses. Use for 'oversold stocks', 'breakouts today', 'stocks at 52-week high', 'unusual volume'.",
+        "description": "Live technical screens of Nifty 50, Next 50 and Midcap 150 stocks from daily candles: RSI, MACD crosses, 20-day breakouts/breakdowns, 52-week highs/lows, volume shockers, golden/death crosses.",
         "parameters": {"type": "object", "properties": {
             "screen": {"type": "string", "enum": ["breakout_20d", "breakdown_20d", "macd_bull", "macd_bear", "rsi_oversold", "rsi_overbought", "high_52w", "low_52w", "volume_shockers", "golden_cross", "death_cross"]},
             "limit": {"type": "integer", "description": "1-15"}}, "required": ["screen"]}}},
@@ -147,11 +150,11 @@ TOOLS = [
         "parameters": {"type": "object", "properties": {}}}},
     {"type": "function", "function": {
         "name": "review_paper_trading",
-        "description": "The user's paper trading (virtual money practice) account: equity, cash, open positions at live prices, realized and unrealized P&L, return vs NIFTY 50, win rate, payoff ratio, holding periods, concentration and trading habits (averaging down, chasing up-days, overtrading), with a 0-100 practice score, strengths and improvements.",
+        "description": "The user's paper trading (virtual money) account: positions at live prices, P&L, return vs NIFTY 50, win rate, payoff ratio, holding periods, concentration and habits, with a 0-100 practice score, strengths and improvements.",
         "parameters": {"type": "object", "properties": {}}}},
     {"type": "function", "function": {
         "name": "plan_allocation",
-        "description": "Rule-based diversification model: splits an amount across asset buckets (large-cap equity, mid/small-cap, debt, gold, international, emergency cash) for a risk profile and horizon, with rupee amounts, rationale and a rebalancing rule.",
+        "description": "Splits an amount across asset buckets (large-cap, mid/small-cap, debt, gold, international, emergency cash) for a risk profile and horizon, with rupee amounts, rationale, live example stocks and a rebalancing rule.",
         "parameters": {"type": "object", "properties": {
             "amount": {"type": "number"},
             "risk": {"type": "string", "enum": ["conservative", "moderate", "aggressive"]},
@@ -575,7 +578,7 @@ GROQ_BACKUPS = ["qwen/qwen3.8-27b", "openai/gpt-oss-20b", "meta-llama/llama-4-sc
                 "llama-3.3-70b-versatile", "llama-3.1-8b-instant"]
 # Second opinion: a model from a different family checks each draft before the user sees it.
 REVIEWERS = ["qwen/qwen3.8-27b", "moonshotai/kimi-k2-instruct-0905", "moonshotai/kimi-k2-instruct", "llama-3.3-70b-versatile",
-             "meta-llama/llama-4-maverick-17b-128e-instruct", "qwen/qwen3-32b", "openai/gpt-oss-20b", "openai/gpt-oss-120b"]
+             "meta-llama/llama-4-maverick-17b-128e-instruct", "qwen/qwen3-32b", "openai/gpt-oss-120b", "openai/gpt-oss-20b"]
 MODEL_LABELS = {
     "openai/gpt-oss-120b": "GPT-OSS 120B", "openai/gpt-oss-20b": "GPT-OSS 20B", "qwen/qwen3.8-27b": "Qwen 3.8 27B",
     "qwen/qwen3-32b": "Qwen3 32B", "moonshotai/kimi-k2-instruct-0905": "Kimi K2", "moonshotai/kimi-k2-instruct": "Kimi K2",
@@ -628,21 +631,27 @@ VOICE_TOOLS = {"technical_screen", "get_quote", "get_news", "market_overview", "
                "run_causal_simulation", "get_ipos", "search_web", "plan_allocation", "calculate", "get_my_portfolio"}
 
 
+_DURATION = r"(?:(\d+)h)?(?:(\d+)m(?!s))?(?:([\d.]+)(ms|s))?"
+
+
+def _secs(m: Optional[re.Match]) -> Optional[float]:
+    if not m or not any(m.groups()):
+        return None
+    secs = int(m.group(1) or 0) * 3600 + int(m.group(2) or 0) * 60
+    if m.group(3):
+        secs += float(m.group(3)) / (1000 if m.group(4) == "ms" else 1)
+    return secs
+
+
 def _retry_after(r: Any) -> Optional[float]:
     """Seconds the provider asks us to wait, from the header or the error text ("try again in 2m30.5s")."""
     try:
         h = r.headers.get("retry-after")
         if h:
             return float(h)
-        m = re.search(r"try again in (?:(\d+)h)?(?:(\d+)m(?!s))?(?:([\d.]+)(ms|s))?", r.text)
-        if m and any(m.groups()):
-            secs = int(m.group(1) or 0) * 3600 + int(m.group(2) or 0) * 60
-            if m.group(3):
-                secs += float(m.group(3)) / (1000 if m.group(4) == "ms" else 1)
-            return secs
+        return _secs(re.search(r"try again in " + _DURATION, r.text))
     except Exception:
         return None
-    return None
 
 
 def _limit_kind(r: Any) -> str:
@@ -673,37 +682,167 @@ def _ready(model: str) -> bool:
     return _COOLDOWN.get(model, 0.0) <= time.time()
 
 
+# Tokens each model has left this minute, from the provider's rate-limit headers: (limit, remaining, seconds to refill, at).
+# The free tier gives every model its own per-minute budget, and it counts the prompt plus the reply budget of each
+# request up front, so a request is sent to a model that can take it instead of finding out from a refusal.
+_BUDGET: Dict[str, Tuple[float, float, float, float]] = {}
+TPM_DEFAULT = 8000.0
+
+
+def _note_budget(model: str, r: Any) -> None:
+    h = getattr(r, "headers", None) or {}
+    if getattr(r, "status_code", 0) == 429:
+        nums = re.search(r"Limit (\d+), Used (\d+), Requested (\d+)", getattr(r, "text", "") or "")
+        delay = _retry_after(r)
+        if nums and delay:
+            limit, used, asked = (float(x) for x in nums.groups())
+            left = max(0.0, limit - used)
+            rate = max(asked - left, 1.0) / max(delay, 0.1)
+            _BUDGET[model] = (limit, left, max((limit - left) / rate, 0.1), time.time())
+            return
+    try:
+        limit, left = float(h["x-ratelimit-limit-tokens"]), float(h["x-ratelimit-remaining-tokens"])
+    except (KeyError, TypeError, ValueError):
+        nums = re.search(r"Limit (\d+), Used (\d+)", getattr(r, "text", "") or "")
+        if not nums:
+            return
+        limit, left = float(nums.group(1)), max(0.0, float(nums.group(1)) - float(nums.group(2)))
+    reset = _secs(re.fullmatch(_DURATION, (h.get("x-ratelimit-reset-tokens") or "").strip())) or 60.0 * (limit - left) / max(limit, 1.0)
+    _BUDGET[model] = (limit, left, max(reset, 0.1), time.time())
+
+
+def _free_tokens(model: str) -> Optional[float]:
+    b = _BUDGET.get(model)
+    if not b:
+        return None
+    limit, left, reset, at = b
+    gone = time.time() - at
+    return limit if gone >= reset else left + (limit - left) * gone / reset
+
+
+def _wait_for(model: str, need: float) -> float:
+    """Seconds until the model's per-minute budget covers a request of `need` tokens (0 if it already does)."""
+    b = _BUDGET.get(model)
+    if not b:
+        return 0.0 if need <= TPM_DEFAULT else math.inf
+    limit, left, reset, _ = b
+    if need > limit:
+        return math.inf
+    free = _free_tokens(model) or 0.0
+    if free >= need:
+        return 0.0
+    rate = (limit - left) / reset
+    return (need - free) / rate if rate > 0 else math.inf
+
+
+def _estimate(body: Dict[str, Any]) -> int:
+    """Rough token count of a request as the rate limiter sees it: the prompt plus the reply budget."""
+    chars = len(json.dumps(body["messages"], ensure_ascii=False)) + (len(json.dumps(body["tools"])) if body.get("tools") else 0)
+    return int(chars / 3.6) + int(body.get("max_tokens") or 0)
+
+
+def _fit(messages: List[Dict[str, Any]], fixed: int, room: float) -> None:
+    """Shortens the oldest tool results until the request (with `fixed` tokens of tools and reply budget) fits one
+    model's per-minute budget; a request larger than the whole budget is refused outright."""
+    def fits() -> bool:
+        return _estimate({"messages": messages, "max_tokens": 0}) + fixed <= room
+    for cap in (1500, 700, 300):
+        for m in messages:
+            if fits():
+                return
+            if m.get("role") == "tool" and len(m.get("content") or "") > cap:
+                m["content"] = m["content"][:cap] + " …(shortened)"
+
+
+def _reasoning(model: str, effort: str) -> Dict[str, Any]:
+    """Reasoning settings: a little thinking keeps tool choice sharp while leaving most of the budget for the answer."""
+    if model.startswith("openai/gpt-oss"):
+        return {"reasoning_effort": effort, "include_reasoning": False}
+    if model.startswith("qwen/qwen3.8"):
+        return {"reasoning_effort": "none" if effort == "none" else "low"}
+    return {}
+
+
 async def _complete(p: Dict[str, Any], messages: List[Dict[str, Any]], use_tools: bool = True,
-                    max_tokens: int = 1600, voice: bool = False) -> Dict[str, Any]:
+                    max_tokens: int = 1200, voice: bool = False) -> Dict[str, Any]:
     errors: List[str] = []
     models = [p["model"], *p.get("backups", [])]
     if p.get("backups"):
         ids = await _available_models(p)
         if ids:
             models = [m for m in models if m in ids] or models
-    models = [m for m in models if _ready(m)] or models
-    waited = 0.0
-    for model in models:
-        # Free-tier limits count the reply budget too, so backups (often with smaller limits) get a tighter one.
-        budget = max_tokens if model == p["model"] else min(max_tokens, 1000)
-        body: Dict[str, Any] = {"model": model, "messages": messages, "temperature": 0.2, "max_tokens": budget}
-        if use_tools:
-            # Voice turns send a smaller toolset: fewer tokens per call, so the free tier's per-minute budget lasts longer.
-            body["tools"] = ([t for t in TOOLS if t["function"]["name"] in VOICE_TOOLS] if voice else TOOLS) + APP_TOOLS
-            body["tool_choice"] = "auto"
-        r = await market.client().post(f"{p['base']}/chat/completions", json=body,
+    tools = (([t for t in TOOLS if t["function"]["name"] in VOICE_TOOLS] if voice else TOOLS) + APP_TOOLS) if use_tools else None
+    if p.get("name") == "groq":
+        _fit(messages, int(len(json.dumps(tools)) / 3.6 if tools else 0) + max_tokens, TPM_DEFAULT * 0.92)
+
+    plan = []
+    for i, model in enumerate(models):
+        # Backups get a tighter reply budget, since the free tier counts it against the per-minute limit up front.
+        body: Dict[str, Any] = {"model": model, "messages": messages, "temperature": 0.2,
+                                "max_tokens": max_tokens if model == p["model"] else min(max_tokens, 1000)}
+        if tools:
+            # Voice turns send a smaller toolset: fewer tokens per call, so the per-minute budget lasts longer.
+            body["tools"], body["tool_choice"] = tools, "auto"
+        need = _estimate(body)
+        # A model that was refused recently counts as free once its cooldown ends.
+        wait = max(_wait_for(model, need) if p.get("name") == "groq" else 0.0, _COOLDOWN.get(model, 0.0) - time.time(), 0.0)
+        plan.append((i, model, body, need, wait))
+    # Models that can take the request within a moment go first, in the preferred order. If none can, wait for the one
+    # that frees up soonest when that is a short wait; otherwise try them in order anyway, since the estimate is cautious.
+    # A short wait for a free model beats a fallback answer, as long as the request still has time to finish.
+    max_wait = 6.0 if voice else 20.0
+    elapsed = time.time() - p.get("started", time.time())
+    allowance = max(0.0, min(max_wait - p.get("waited", 0.0), TIME_BUDGET - 14 - elapsed))
+    now = [x for x in plan if x[4] <= 2.0]
+    later = sorted((x for x in plan if x[4] > 2.0), key=lambda x: x[4])
+    if now:
+        order = [(x, x[4]) for x in now] + [(x, 0.0) for x in later]
+    elif later and later[0][4] <= allowance:
+        order = [(later[0], later[0][4])] + [(x, 0.0) for x in sorted(later[1:], key=lambda x: x[0])]
+    else:
+        order = [(x, 0.0) for x in plan]
+
+    tried: set = set()
+    for (_, model, body, need, _w), pause in order:
+        if pause > 0:
+            await asyncio.sleep(pause)
+            p["waited"] = p.get("waited", 0.0) + pause
+        tried.add(model)
+        extra = _reasoning(model, "low")
+        r = await market.client().post(f"{p['base']}/chat/completions", json={**body, **extra},
                                        headers={"Authorization": f"Bearer {p['key']}"}, timeout=25)
-        if r.status_code == 429 and waited < 8:
-            # Free-tier per-minute limit: a short wait usually frees it, and the primary model gives the best answer.
+        if r.status_code == 400 and extra:
+            # The model does not take the reasoning settings: ask again without them.
+            r = await market.client().post(f"{p['base']}/chat/completions", json=body,
+                                           headers={"Authorization": f"Bearer {p['key']}"}, timeout=25)
+        _note_budget(model, r)
+        if r.status_code == 429:
+            # Per-minute limit: a short wait usually frees it, and the preferred model gives the best answer.
             delay = _retry_after(r)
-            if delay is not None and delay + waited <= 8:
+            room = min(max_wait - p.get("waited", 0.0), TIME_BUDGET - 14 - (time.time() - p.get("started", time.time())))
+            if delay is not None and delay <= min(room, 8.0):
                 await asyncio.sleep(delay)
-                waited += delay
-                r = await market.client().post(f"{p['base']}/chat/completions", json=body,
+                p["waited"] = p.get("waited", 0.0) + delay
+                r = await market.client().post(f"{p['base']}/chat/completions", json={**body, **extra},
                                                headers={"Authorization": f"Bearer {p['key']}"}, timeout=25)
+                _note_budget(model, r)
         if r.status_code == 200:
+            data = r.json()
+            u = data.get("usage") or {}
+            p.setdefault("usage", []).append({
+                "model": model.split("/")[-1], "estimate": need, "prompt": u.get("prompt_tokens"),
+                "cached": (u.get("prompt_tokens_details") or {}).get("cached_tokens"), "completion": u.get("completion_tokens")})
+            if model != p["model"] and p["model"] not in tried:
+                main = p["model"].split("/")[-1]
+                pneed = next((x[3] for x in plan if x[1] == p["model"]), None)
+                free = _free_tokens(p["model"])
+                if pneed is None:
+                    note = f"{main} rate limited for {max(0, _COOLDOWN.get(p['model'], 0) - time.time()):.0f}s more"
+                else:
+                    note = f"{main} low on tokens this minute" + (f" ({free:,.0f} free, needs ~{pneed:,})" if free is not None else "")
+                p.setdefault("skipped", []).append(note)
             p["used_model"] = model
-            return r.json()["choices"][0]["message"]
+            return data["choices"][0]["message"]
         if r.status_code == 429:
             _cool(model, r)
         note = f"{model.split('/')[-1]} {r.status_code}{_limit_kind(r)}"
@@ -1000,21 +1139,21 @@ async def _review(p: Dict[str, Any], reviewer: str, turns: List[Dict[str, str]],
     convo = (f"{digest}\n" if digest else "") + _transcript(turns, 2500)
     user = ((f"Conversation before the latest message:\n{convo}\n\n" if convo.strip() else "")
             + f"Latest user message:\n{turns[-1]['content'][:1500]}\n\n"
-            + (f"Evidence from live tools (shortened):\n{_evidence_text(evidence, 4500)}\n\n" if evidence else "No tools were used for this reply.\n\n")
+            + (f"Evidence from live tools (shortened):\n{_evidence_text(evidence, 3500)}\n\n" if evidence else "No tools were used for this reply.\n\n")
             + f"Draft reply:\n{draft}")
     body: Dict[str, Any] = {
-        "model": reviewer, "temperature": 0.1, "max_tokens": 600 if voice else 1800, "response_format": {"type": "json_object"},
+        "model": reviewer, "temperature": 0.1, "max_tokens": 600 if voice else 1400, "response_format": {"type": "json_object"},
         "messages": [{"role": "system", "content": REVIEW_PROMPT.format(style=REVIEW_STYLE[voice])}, {"role": "user", "content": user}]}
-    extra: Dict[str, Any] = {}
-    if reviewer.startswith("qwen/"):
-        extra = {"reasoning_effort": "none"}
-    elif reviewer.startswith("openai/gpt-oss"):
-        extra = {"reasoning_effort": "low", "include_reasoning": False}
+    if _wait_for(reviewer, _estimate(body)) > 1.0:
+        # Not enough of this model's per-minute budget left: try the next reviewer rather than delay the answer.
+        return {"status": "busy", "code": 0, "seconds": 0.0}
+    extra = _reasoning(reviewer, "none" if reviewer.startswith("qwen/") else "low")
     headers = {"Authorization": f"Bearer {p['key']}"}
     r = await market.client().post(f"{p['base']}/chat/completions", json={**body, **extra}, headers=headers, timeout=timeout)
     if r.status_code == 400 and extra and time.time() - started < timeout - 2:
         # The model does not take the reasoning settings: ask again without them.
         r = await market.client().post(f"{p['base']}/chat/completions", json=body, headers=headers, timeout=timeout - (time.time() - started))
+    _note_budget(reviewer, r)
     secs = round(time.time() - started, 1)
     if r.status_code == 429:
         _cool(reviewer, r)
@@ -1046,11 +1185,14 @@ async def chat(messages: List[Dict[str, str]], code: Optional[str] = None, voice
         return res
 
     started = time.time()
+    p["started"] = started
     system = SYSTEM_PROMPT + (VOICE_PROMPT if voice else
                               "\n- You can also operate the app with the app_ tools (open screens, open a stock, paper orders, watchlist, scenarios, theme) when the user asks you to do something.")
     # The system prompt and tool list stay byte-identical between requests, so the provider can reuse them from its
     # prompt cache (cached tokens do not count against the free tier's limits). Anything that changes goes after them.
     context = f"(Context from the app, not a question.) Current date and time: {datetime.now(IST):%A, %d %B %Y, %H:%M} IST."
+    if any(ABOUT_PROJECT.search(t["content"]) for t in turns[-3:] if t["role"] == "user"):
+        context += "\n\n" + PROJECT_BRIEF
     if digest:
         context += "\n\n" + digest
     question = turns[-1]["content"]
@@ -1070,11 +1212,11 @@ async def chat(messages: List[Dict[str, str]], code: Optional[str] = None, voice
         text = _name_links(text, titles)
         drafter = p.get("used_model", p["model"])
         team: Dict[str, Any] = {"drafter": model_label(drafter), "reviewer": None, "verdict": None}
-        # Checked when the main model drafted; when it is rate limited the backups keep their budget for answering.
-        worth = drafter == p["model"] and len(text) >= 25 and (any(fn not in APP_TOOL_NAMES for fn in used) or len(turns) > 1)
+        # Every researched answer is checked by a second model that still has budget this minute (see _review).
+        worth = len(text) >= 25 and (any(fn not in APP_TOOL_NAMES for fn in used) or len(turns) > 1)
         if worth and time.time() - started < (24 if voice else 34):
             known = "\n".join([*(t["content"] for t in turns), digest or "", *(res for _, _, res in evidence)])
-            for reviewer in (await reviewer_models(p, drafter))[:2]:
+            for reviewer in (await reviewer_models(p, drafter))[:3]:
                 budget = min(6.0 if voice else 12.0, 52 - (time.time() - started))
                 if budget < 2:
                     break
@@ -1084,7 +1226,9 @@ async def chat(messages: List[Dict[str, str]], code: Optional[str] = None, voice
                     rv = {"status": "unavailable", "seconds": round(budget, 1)}
                 if rv["status"] == "busy" or rv.get("code") in (400, 404):
                     team["verdict"] = "unavailable"
-                    continue  # rate limited or not served: the next reviewer may be free
+                    p.setdefault("skipped", []).append(f"reviewer {reviewer.split('/')[-1]} "
+                                                       + ("low on tokens" if rv.get("code") == 0 else f"{rv.get('code')}"))
+                    continue  # rate limited, out of budget or not served: the next reviewer may be free
                 if rv["status"] == "unavailable":
                     team["verdict"] = "unavailable"
                     break
@@ -1108,7 +1252,8 @@ async def chat(messages: List[Dict[str, str]], code: Optional[str] = None, voice
                 break
         return {"reply": text, "tab": tab, "tabName": TABS.get(tab) if tab else None, "tools_used": used,
                 "steps": steps, "elapsed": round(time.time() - started, 1), "team": team,
-                "model": f"{p['name']}:{drafter}", "models_skipped": p.get("skipped", []), "actions": actions}
+                "model": f"{p['name']}:{drafter}", "models_skipped": p.get("skipped", []), "usage": p.get("usage", []),
+                "actions": actions}
 
     async def call(c: Dict[str, Any]):
         fn = c["function"]["name"]
@@ -1129,7 +1274,7 @@ async def chat(messages: List[Dict[str, str]], code: Optional[str] = None, voice
         for _ in range(MAX_STEPS):
             if time.time() - started > TIME_BUDGET:
                 break
-            msg = await _complete(p, convo, max_tokens=500 if voice else 1600, voice=voice)
+            msg = await _complete(p, convo, max_tokens=500 if voice else 1200, voice=voice)
             calls = (msg.get("tool_calls") or [])[:5]
             if not calls and not actions and not nudged and ACTION_ASK.search(question) \
                     and ACTION_CLAIM.search(msg.get("content") or ""):
@@ -1148,9 +1293,10 @@ async def chat(messages: List[Dict[str, str]], code: Optional[str] = None, voice
                 _collect_titles(result, titles)
                 payload = json.dumps(result, default=str)
                 evidence.append((fn, args, payload))
-                convo.append({"role": "tool", "tool_call_id": c["id"], "content": payload[:3800]})
+                # Parallel results share one budget, so a round of five calls stays within a model's per-minute limit.
+                convo.append({"role": "tool", "tool_call_id": c["id"], "content": payload[:max(1200, 6000 // len(calls))]})
         convo.append({"role": "user", "content": "Time is up for research. Write the best answer now from what you have."})
-        return await finish(await _complete(p, convo, use_tools=False))
+        return await finish(await _complete(p, convo, use_tools=False, max_tokens=500 if voice else 1200))
     except Exception as e:
         res = await fallback(standalone)
         if voice:
@@ -1198,8 +1344,15 @@ async def fallback(q: str) -> Dict[str, Any]:
     if re.search(r"\bsip\b|\bemi\b|lumpsum|compound", ql) and nums:
         kind = "emi" if "emi" in ql else "lumpsum" if "lumpsum" in ql else "sip"
         amount = max(nums)
-        years = next((n for n in nums if 0 < n <= 40 and n != amount), 10)
-        rate = next((n for n in nums if 1 <= n <= 30 and n not in (amount, years)), 12 if kind != "emi" else 9)
+        # Read the rate and the term from their units ("9%", "20 years") before guessing from the bare numbers.
+        pct = re.search(r"(\d+(?:\.\d+)?)\s*(?:%|percent|pc\b)", ql)
+        yrs = re.search(r"(\d+(?:\.\d+)?)\s*(?:years?|yrs?|y\b)", ql)
+        rate = float(pct.group(1)) if pct else None
+        years = float(yrs.group(1)) if yrs else None
+        if years is None:
+            years = next((n for n in nums if 0 < n <= 40 and n not in (amount, rate)), 10)
+        if rate is None:
+            rate = next((n for n in nums if 1 <= n <= 30 and n not in (amount, years)), 12 if kind != "emi" else 9)
         r = calculate(kind, amount, years, rate)
         used.append("calculate")
         if kind == "emi":

@@ -79,7 +79,7 @@ React + Vite frontend  ──/api──▶  FastAPI backend  ──▶  Yahoo Fi
 | `universe.py` | Every NSE, BSE and US-listed stock (NSE securities lists, NSE and BSE bhavcopies, NASDAQ Trader symbol directory) |
 | `ipo.py` | Live IPO and GMP feed (shown as unavailable when the source is down) |
 | `store.py` | User data and activity history in Postgres (SQLite locally) |
-| `chat.py` | VITTIYA Agent: conversation memory, plan, parallel tool calls, app actions, a second model that cross-checks each draft, retry on rate limits, and a deterministic fallback from live data when no model is available |
+| `chat.py` | VITTIYA Agent: conversation memory, plan, parallel tool calls, app actions, a second model that cross-checks each draft, routing each step to a model with enough of its per-minute token budget, and a deterministic fallback from live data when no model is available |
 | `cache.py` | Short-lived request cache that keeps sources within their rate limits |
 
 ### Causal engine in brief

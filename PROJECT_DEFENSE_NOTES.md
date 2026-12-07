@@ -40,7 +40,7 @@
 4. **Squarified treemap** for the sector heatmap, weighted by traded value.
 5. **Paper trading review:** FIFO replay of orders, win rate, payoff ratio, profit factor, holding periods, concentration, habits and a 0 to 100 score against the Nifty 50.
 6. **Market session engine:** per-venue timezones and hours plus a 45-minute freshness check, so holidays read as closed.
-7. **Agent loop:** conversation memory (recent turns word for word, older ones summarised), plan, parallel tool calls, answer with sources, then a second model from another family cross-checks the draft against the evidence; retry on rate limits and a deterministic fallback.
+7. **Agent loop:** conversation memory (recent turns word for word, older ones summarised), plan, parallel tool calls, answer with sources, then a second model from another family cross-checks the draft against the evidence; each step goes to a model that still has enough of its per-minute token budget, with a deterministic fallback.
 8. **Voice activity detection:** RMS level against a learned noise floor to detect when the user stops speaking, with extra time after the first words, waiting for the rest of a sentence that trails off, and listening while the agent works so a question can be given in parts.
 
 ---
