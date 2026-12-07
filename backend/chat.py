@@ -702,7 +702,10 @@ def _note_budget(model: str, r: Any) -> None:
             _MAX_INPUT[model] = (float(cap.group(1)), time.time() + 900)
         return
     if getattr(r, "status_code", 0) == 429:
-        nums = re.search(r"Limit (\d+), Used (\d+), Requested (\d+)", getattr(r, "text", "") or "")
+        text = getattr(r, "text", "") or ""
+        if "(TPM)" not in text and "tokens per minute" not in text:
+            return  # a daily or request limit: the cooldown from the provider's wait time covers it
+        nums = re.search(r"Limit (\d+), Used (\d+), Requested (\d+)", text)
         delay = _retry_after(r)
         if nums and delay:
             limit, used, asked = (float(x) for x in nums.groups())

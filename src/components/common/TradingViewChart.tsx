@@ -128,11 +128,13 @@ export const TradingViewChart: React.FC<ChartProps> = ({ symbol, timeframe, heig
   const rows = useMemo(() => buildRows(series.data?.candles ?? [], timeframe), [series.data, timeframe]);
   const currency = series.data?.currency ?? 'INR';
   const lastRsi = [...rows].reverse().find((r) => r.rsi !== undefined)?.rsi;
-  const first = rows[0]?.c;
+  // 1D is measured from yesterday's close, like the day change in the quote; longer ranges from the first close shown.
+  const prevClose = timeframe === '1D' ? series.data?.quote?.prev_close ?? undefined : undefined;
+  const first = prevClose ?? rows[0]?.c;
   const last = rows[rows.length - 1]?.c;
   const periodChange = first && last ? ((last - first) / first) * 100 : undefined;
   const [lo, hi] = rows.length
-    ? [Math.min(...rows.map((r) => r.l)), Math.max(...rows.map((r) => r.h))]
+    ? [Math.min(...rows.map((r) => r.l), prevClose ?? Infinity), Math.max(...rows.map((r) => r.h), prevClose ?? -Infinity)]
     : [0, 0];
   const pad = (hi - lo) * 0.06 || 1;
 
@@ -145,7 +147,7 @@ export const TradingViewChart: React.FC<ChartProps> = ({ symbol, timeframe, heig
       <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
         <div className="flex items-center gap-3 text-[var(--text-secondary)]">
           <span>
-            {timeframe} change{' '}
+            {timeframe === '1D' ? 'Since previous close' : `${timeframe} change`}{' '}
             <b className={periodChange !== undefined && periodChange >= 0 ? 'text-up' : 'text-down'}>
               {periodChange !== undefined ? `${periodChange >= 0 ? '+' : ''}${periodChange.toFixed(2)}%` : '—'}
             </b>
@@ -198,6 +200,7 @@ export const TradingViewChart: React.FC<ChartProps> = ({ symbol, timeframe, heig
         <div className="h-24 w-full">
           <div className="flex items-center justify-between text-[10px] text-[var(--text-secondary)] px-1">
             <span>RSI (14, Wilder)</span>
+            {lastRsi === undefined && <span>Needs at least 15 candles in this range</span>}
             {lastRsi !== undefined && (
               <span className={lastRsi > 70 ? 'text-down font-bold' : lastRsi < 30 ? 'text-up font-bold' : 'font-bold'}>
                 {lastRsi.toFixed(1)} · {lastRsi > 70 ? 'overbought' : lastRsi < 30 ? 'oversold' : 'neutral'}
