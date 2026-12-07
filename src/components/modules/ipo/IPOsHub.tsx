@@ -27,9 +27,25 @@ const Field: React.FC<{ label: string; value?: string | null }> = ({ label, valu
   </div>
 );
 
+type Headlines = { items: { id: string; title: string; link: string; source: string; published: number | null }[] } | null;
+
+const IpoHeadlines: React.FC<{ data: Headlines; count: number; title?: string }> = ({ data, count, title = 'Latest IPO headlines' }) => (
+  <div className="groww-card p-5 space-y-3">
+    <h3 className="font-bold text-sm">{title}</h3>
+    {!data && <SkeletonRows rows={3} className="h-10" />}
+    {data && data.items.length === 0 && <p className="text-xs text-[var(--text-muted)]">No IPO headlines in the last two weeks.</p>}
+    {data?.items.slice(0, count).map((n) => (
+      <a key={n.id} href={n.link} target="_blank" rel="noopener noreferrer" className="block text-xs hover:text-brand">
+        <span className="font-semibold leading-snug">{n.title}</span>
+        <span className="text-[var(--text-muted)]"> · {n.source} · {timeAgo(n.published)}</span>
+      </a>
+    ))}
+  </div>
+);
+
 export const IPOsHub: React.FC = () => {
   const feed = useApi(() => api.ipos(), []);
-  const news = useApi(() => api.newsSearch('IPO GMP subscription', 8), []);
+  const news = useApi(() => api.newsSearch('IPO GMP subscription', 12), []);
   const [status, setStatus] = useState<StatusTab>('Open');
   const [board, setBoard] = useState<'All' | 'Mainboard' | 'SME'>('All');
   const [applied, setApplied] = usePersistentState<string[]>('vittiya_applied_ipos', []);
@@ -118,7 +134,14 @@ export const IPOsHub: React.FC = () => {
       {!feed.data && !feed.error && <SkeletonRows rows={5} className="h-16" />}
 
       {feed.data && feed.data.source !== 'live' && (
-        <ErrorState message={feed.data.notice ?? 'Live IPO data is unavailable right now.'} onRetry={feed.reload} />
+        <div className="grid lg:grid-cols-5 gap-5">
+          <div className="lg:col-span-2">
+            <ErrorState message={feed.data.notice ?? 'Live IPO data is unavailable right now.'} onRetry={feed.reload} />
+          </div>
+          <div className="lg:col-span-3">
+            <IpoHeadlines data={news.data} count={10} />
+          </div>
+        </div>
       )}
 
       {feed.data?.source === 'live' && (
@@ -218,16 +241,7 @@ export const IPOsHub: React.FC = () => {
               </div>
             )}
 
-            <div className="groww-card p-5 space-y-3">
-              <h3 className="font-bold text-sm">Latest IPO headlines</h3>
-              {!news.data && <SkeletonRows rows={3} className="h-10" />}
-              {news.data?.items.slice(0, 6).map((n) => (
-                <a key={n.id} href={n.link} target="_blank" rel="noopener noreferrer" className="block text-xs hover:text-brand">
-                  <span className="font-semibold leading-snug">{n.title}</span>
-                  <span className="text-[var(--text-muted)]"> · {n.source} · {timeAgo(n.published)}</span>
-                </a>
-              ))}
-            </div>
+            <IpoHeadlines data={news.data} count={6} />
           </div>
         </div>
       )}

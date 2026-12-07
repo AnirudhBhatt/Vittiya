@@ -48,7 +48,7 @@ app.add_middleware(GZipMiddleware, minimum_size=1024)
 # which keeps upstream sources within their rate limits without serving old data.
 # ---------------------------------------------------------------------------
 _CDN_TTL = [
-    ("/api/ipos", 21600),
+    ("/api/ipos", 600),
     ("/api/universe", 600),
     ("/api/heatmap/stocks", 45),
     ("/api/heatmap/world", 45),
@@ -72,7 +72,7 @@ async def cdn_cache_headers(request: Request, call_next):
     if request.method == "GET" and response.status_code == 200 and not path.startswith(_NO_CDN):
         ttl = next((t for prefix, t in _CDN_TTL if path.startswith(prefix)), _CDN_DEFAULT)
         # The IPO API allows 10 calls a day, so its edge copy may be served stale for a day while it refreshes.
-        swr = 86400 if path.startswith("/api/ipos") else min(ttl, 60)
+        swr = 3600 if path.startswith("/api/ipos") else min(ttl, 60)
         response.headers["Cache-Control"] = f"public, max-age=0, s-maxage={ttl}, stale-while-revalidate={swr}"
     else:
         response.headers.setdefault("Cache-Control", "no-store")

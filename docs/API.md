@@ -28,7 +28,7 @@ All responses are JSON unless stated otherwise. Market data is always fetched li
 
 | Path | Edge cache (seconds) |
 | :--- | :--- |
-| `/api/ipos` | 21600, served stale for up to a day while refreshing (the IPO API allows a few calls a day) |
+| `/api/ipos` | 600, served stale for up to an hour while refreshing |
 | `/api/universe`, `/api/search`, `/api/screens` | 600 |
 | `/api/news`, `/api/causal/live` | 120 |
 | `/api/heatmap/stocks`, `/api/heatmap/world` | 45 |
@@ -82,7 +82,7 @@ All responses are JSON unless stated otherwise. Market data is always fetched li
 - `rows`: one entry per stock with `price`, `change_pct`, `rsi`, `macd`, `macd_signal`, `high_20d`, `low_20d`, `high_52w`, `low_52w`, `volume`, `vol_ratio`, `sma50`, `sma200`, `closes` (last 60) and `screens` (the keys the stock matches).
 - `scanned`, `universe_size`, `as_of`, `market_state`, `method` and `source`.
 
-Screen keys: `breakout_20d`, `breakdown_20d`, `macd_bull`, `macd_bear`, `rsi_oversold`, `rsi_overbought`, `high_52w`, `low_52w`, `volume_shockers`, `golden_cross`, `death_cross`. The rules are in `ALGORITHMS_README.md`.
+Screen keys: `breakout_20d`, `breakdown_20d`, `macd_bull`, `macd_bear`, `rsi_oversold`, `rsi_overbought`, `high_52w`, `low_52w`, `volume_shockers`, `golden_cross`, `death_cross`. The rules are in [ALGORITHMS.md](ALGORITHMS.md).
 
 ### News
 
@@ -93,7 +93,7 @@ Screen keys: `breakout_20d`, `breakdown_20d`, `macd_bull`, `macd_bear`, `rsi_ove
 
 ### IPOs
 
-`GET /api/ipos` returns every Mainboard and SME issue (open, upcoming, closed and listed) with price band, lot size, dates, GMP, subscription and listing gains, plus the required attribution to IPO Guru. Without `IPOGURU_API_KEY` it reports that the feed is not connected.
+`GET /api/ipos` returns every Mainboard and SME issue (open, upcoming, closed and listed) with price band, lot size, dates, GMP, subscription and listing gains, plus the required attribution to IPO Guru and `as_of` (when the feed was fetched). The free plan allows 10 calls a day, so the latest response is kept as one shared snapshot in the database and refreshed every three hours; `stale: true` with a `notice` means a newer copy could not be fetched and says why. If the provider refuses and there is no snapshot yet, `source` is `unavailable` with a `notice` (for example when the daily limit resets). Without `IPOGURU_API_KEY` it reports that the feed is not connected.
 
 ### Causal engine
 
@@ -137,7 +137,7 @@ A sync code (`xxxx-xxxx-xxxx-xxxx`, lowercase letters and digits) identifies a u
 | `GROQ_API_KEY` | Language model, speech to text and natural voice. Without it the assistant answers from live tools and the browser's speech is used. |
 | `LLM_BASE_URL`, `LLM_API_KEY`, `LLM_MODEL` | Any other OpenAI-compatible provider. |
 | `LLM_REVIEW_MODEL`, `LLM_REVIEW` | Optional: the model that cross-checks answers, or `LLM_REVIEW=off` to skip the check. |
-| `IPOGURU_API_KEY` | IPO and GMP feed. |
+| `IPOGURU_API_KEY` | IPO and GMP feed (free plan: 1 call a minute, 10 a day). |
 | `DATABASE_URL` | Postgres for user data (SQLite locally when unset). |
 | `ALLOWED_ORIGINS` | Extra browser origins when the API is hosted separately. |
 | `VITE_API_BASE_URL` | Frontend setting for a separately hosted API. |

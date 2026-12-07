@@ -1,6 +1,8 @@
 """User state and activity history (watchlist, holdings, tracked IPOs, SIP plans,
-scenarios run, stress tests and questions asked). Market data is never stored here:
-every quote, chart and headline is fetched live.
+scenarios run, stress tests and questions asked). Quotes, charts and headlines are
+never stored: they are fetched live. The one exception is the latest snapshot of a
+quota-limited feed (the IPO feed), shared by every visitor so the free plan's daily
+quota is enough; it is always shown with the time it was fetched.
 
 Each browser gets a random sync code; its state is stored as one JSON document.
 Uses Postgres when DATABASE_URL (or POSTGRES_URL) is set, e.g. a free Neon
@@ -66,7 +68,12 @@ async def _pg_init(conn) -> None:
                detail JSONB,
                at DOUBLE PRECISION NOT NULL
            );
-           CREATE INDEX IF NOT EXISTS user_history_code_at ON user_history (code, at DESC);"""
+           CREATE INDEX IF NOT EXISTS user_history_code_at ON user_history (code, at DESC);
+           CREATE TABLE IF NOT EXISTS feed_snapshot (
+               name TEXT PRIMARY KEY,
+               data JSONB NOT NULL,
+               saved_at DOUBLE PRECISION NOT NULL
+           );"""
     )
 
 
@@ -86,6 +93,7 @@ def _sqlite_conn() -> sqlite3.Connection:
     conn.execute("CREATE TABLE IF NOT EXISTS user_state (code TEXT PRIMARY KEY, data TEXT NOT NULL, updated_at REAL NOT NULL)")
     conn.execute("CREATE TABLE IF NOT EXISTS user_history (id INTEGER PRIMARY KEY AUTOINCREMENT, code TEXT NOT NULL, "
                  "kind TEXT NOT NULL, title TEXT NOT NULL, detail TEXT, at REAL NOT NULL)")
+    conn.execute("CREATE TABLE IF NOT EXISTS feed_snapshot (name TEXT PRIMARY KEY, data TEXT NOT NULL, saved_at REAL NOT NULL)")
     return conn
 
 
@@ -195,3 +203,42 @@ async def clear_history(code: str) -> None:
     async with _lock:
         with _sqlite_conn() as conn:
             conn.execute("DELETE FROM user_history WHERE code = ?", (code,))
+
+
+# ------------------------------------------------------------- feed snapshots
+async def get_snapshot(name: str) -> Optional[Dict[str, Any]]:
+    """The latest saved copy of a quota-limited feed: {"data": ..., "saved_at": epoch seconds}, or None."""
+    if _DSN:
+        conn = await _pg_conn()
+        try:
+            row = await conn.fetchrow("SELECT data, saved_at FROM feed_snapshot WHERE name = $1", name)
+        finally:
+            await conn.close()
+        if not row:
+            return None
+        data = row["data"]
+        return {"data": json.loads(data) if isinstance(data, str) else data, "saved_at": row["saved_at"]}
+    async with _lock:
+        with _sqlite_conn() as conn:
+            row = conn.execute("SELECT data, saved_at FROM feed_snapshot WHERE name = ?", (name,)).fetchone()
+    return {"data": json.loads(row[0]), "saved_at": row[1]} if row else None
+
+
+async def put_snapshot(name: str, data: Dict[str, Any]) -> float:
+    now = time.time()
+    payload = json.dumps(data)
+    if _DSN:
+        conn = await _pg_conn()
+        try:
+            await conn.execute(
+                """INSERT INTO feed_snapshot (name, data, saved_at) VALUES ($1, $2::jsonb, $3)
+                   ON CONFLICT (name) DO UPDATE SET data = EXCLUDED.data, saved_at = EXCLUDED.saved_at""",
+                name, payload, now)
+        finally:
+            await conn.close()
+        return now
+    async with _lock:
+        with _sqlite_conn() as conn:
+            conn.execute("INSERT INTO feed_snapshot (name, data, saved_at) VALUES (?, ?, ?) "
+                         "ON CONFLICT(name) DO UPDATE SET data = excluded.data, saved_at = excluded.saved_at", (name, payload, now))
+    return now

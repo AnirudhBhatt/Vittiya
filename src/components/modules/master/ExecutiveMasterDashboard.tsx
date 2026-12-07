@@ -221,12 +221,18 @@ export const ExecutiveMasterDashboard: React.FC<Props> = ({ onNavigateTab, onSel
         <Panel
           icon={<Rocket className="w-4 h-4 text-amber-400" />}
           title="IPO pipeline"
-          badge={ipos.data && <span className="chip">{ipos.data.source === 'live' ? 'Live feed' : `Snapshot ${ipos.data.as_of ?? ''}`}</span>}
+          badge={ipos.data && (
+            <span className="chip">
+              {ipos.data.source !== 'live' ? 'Unavailable' : ipos.data.as_of ? `Updated ${timeAgo(Date.parse(ipos.data.as_of) / 1000)}` : 'Live feed'}
+            </span>
+          )}
           action="Open IPOs"
           onAction={() => onNavigateTab('ipos')}
         >
           {!ipos.data ? (
             <SkeletonRows rows={3} className="h-12" />
+          ) : ipos.data.source !== 'live' ? (
+            <p className="text-xs text-[var(--text-secondary)]">{ipos.data.notice ?? 'The IPO feed is unavailable right now.'}</p>
           ) : openIpos.length === 0 ? (
             <p className="text-xs text-[var(--text-secondary)]">No open or upcoming IPOs.</p>
           ) : (

@@ -57,3 +57,11 @@ AUDIT_AND_IMPROVEMENTS_README.md
 chrome-data/
 .ruff_cache/
 backend/.data/
+
+# Academic submission material, kept locally (report, synopsis, slides, viva notes)
+*.docx
+*.pptx
+PRESENTATION_SPEECH_GUIDE.md
+PROJECT_DEFENSE_NOTES.md
+diagrams/
+screenshots/

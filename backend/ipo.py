@@ -2,19 +2,30 @@
 
 Live data: IPO Guru developer API (free plan) when IPOGURU_API_KEY is set.
 Attribution to ipoguru.in is required by their terms and is returned in the
-payload so the UI can show it. Without a key, or when the feed fails, the API
-says the data is unavailable rather than showing old figures.
+payload so the UI can show it.
+
+The free plan allows one call a minute and ten a day, while the app runs on
+several short-lived server instances and every deploy clears the edge cache.
+So the latest response is kept as one shared snapshot (store.feed_snapshot),
+refreshed from the API every three hours, and always shown with the time it
+was fetched. If the API refuses and no snapshot exists yet, the API says the
+data is unavailable rather than showing anything made up.
 """
 
 from __future__ import annotations
 
 import os
 import re
-from datetime import date, datetime
-from typing import Any, Dict, Optional
+import time
+from datetime import date, datetime, timedelta
+from typing import Any, Dict, Optional, Tuple
+from zoneinfo import ZoneInfo
 
 import cache
+import store
 from market import client
+
+IST = ZoneInfo("Asia/Kolkata")
 
 API = "https://www.ipoguru.in/api/v2"
 
@@ -88,26 +99,95 @@ def _map_live(it: Dict[str, Any]) -> Dict[str, Any]:
         "allotmentDate": _fmt_date(it.get("allotment_date")),
         "listingDate": _fmt_date(it.get("listing_date")),
         "listingReturns": (f"{_num(it.get('listing_gain_percent')):+.2f}%" if _num(it.get("listing_gain_percent")) is not None else None),
-        "isLastDay": bool(close and close == date.today().isoformat() and status == "ACTIVE"),
+        "isLastDay": bool(close and close == datetime.now(IST).date().isoformat() and status == "ACTIVE"),
         "url": it.get("web_url"),
         "signal": rating(gmp_pct, subs),
     }
 
 
-async def _load_live() -> Dict[str, Any]:
+# The shared snapshot is refreshed from the API every 3 hours (at most 8 calls a day, within the free plan's 10);
+# each server instance re-reads the snapshot every 10 minutes.
+IPO_REFRESH = 3 * 3600
+IPO_MEMORY = 600
+SNAPSHOT = "ipo_feed"
+# After a refusal, no call is made until the provider says it will answer again.
+_blocked: Dict[str, Any] = {"until": 0.0, "why": ""}
+
+
+def _next_midnight_ist() -> float:
+    now = datetime.now(IST)
+    return (now.replace(hour=0, minute=0, second=0, microsecond=0) + timedelta(days=1)).timestamp()
+
+
+def _refusal(r: Any) -> Tuple[str, float]:
+    """What a 429 means: the daily quota (resets at midnight IST) or the per-minute limit."""
+    try:
+        body = r.json()
+    except Exception:
+        body = {}
+    if "daily" in str(body.get("error", "")).lower() or "daily" in str(body.get("message", "")).lower():
+        return f"the free plan's daily limit is used up; it resets at {body.get('resets_at') or 'midnight IST'}", _next_midnight_ist()
+    try:
+        wait = float(r.headers.get("Retry-After") or 60)
+    except ValueError:
+        wait = 60.0
+    return "the feed's per-minute limit was reached", time.time() + min(max(wait, 5.0), 300.0)
+
+
+async def _fetch_api() -> Dict[str, Any]:
+    if time.time() < _blocked["until"]:
+        raise RuntimeError(_blocked["why"])
     key = os.environ["IPOGURU_API_KEY"]
     r = await client().get(f"{API}/ipos", params={"months": 0}, headers={"X-API-KEY": key}, timeout=15)
+    if r.status_code == 429:
+        why, until = _refusal(r)
+        _blocked.update(until=until, why=why)
+        raise RuntimeError(why)
     if r.status_code != 200:
-        raise RuntimeError(f"IPO API {r.status_code}")
+        raise RuntimeError(f"the IPO feed answered {r.status_code}")
     data = r.json()
     items = [_map_live(i) for i in data.get("data", [])]
+    if not items:
+        raise RuntimeError("the IPO feed returned no issues")
     return {"items": items, "source": "live", "as_of": datetime.utcnow().isoformat() + "Z",
             "attribution": {"label": "IPO & GMP data: IPO Guru", "url": "https://www.ipoguru.in"}}
 
 
-# Free plan allows 10 calls a day: refresh every 6 hours (the HTTP layer
-# also lets the CDN cache this response for the same period).
-IPO_TTL = 21600
+def _refresh_flags(feed: Dict[str, Any]) -> Dict[str, Any]:
+    """Status-by-date fields that can change between refreshes."""
+    today = datetime.now(IST).date().isoformat()
+    for it in feed.get("items", []):
+        it["isLastDay"] = bool(it.get("closeDate") == today and it.get("status") == "ACTIVE")
+    return feed
+
+
+def _ago(seconds: float) -> str:
+    m = int(seconds // 60)
+    return f"{m} min" if m < 90 else f"{m // 60} h {m % 60} min"
+
+
+async def _load() -> Dict[str, Any]:
+    snap = None
+    try:
+        snap = await store.get_snapshot(SNAPSHOT)
+    except Exception:
+        snap = None
+    if snap and time.time() - snap["saved_at"] < IPO_REFRESH:
+        return {**snap["data"], "stale": False}
+    try:
+        fresh = await _fetch_api()
+    except Exception as e:
+        if snap:
+            # Older than the refresh interval but still the latest the provider gave: say so plainly.
+            age = _ago(time.time() - snap["saved_at"])
+            return {**snap["data"], "stale": True,
+                    "notice": f"Showing IPO data fetched {age} ago: a newer copy could not be fetched because {e}."}
+        raise
+    try:
+        await store.put_snapshot(SNAPSHOT, fresh)
+    except Exception:
+        pass
+    return {**fresh, "stale": False}
 
 
 async def list_ipos() -> Dict[str, Any]:
@@ -115,7 +195,8 @@ async def list_ipos() -> Dict[str, Any]:
         return {"items": [], "source": "unavailable",
                 "notice": "Live IPO data is not connected on the server yet."}
     try:
-        value, stale = await cache.cached("ipos:live", IPO_TTL, _load_live, max_stale=IPO_TTL)
-        return {**value, "stale": stale}
+        value, _ = await cache.cached("ipos:live", IPO_MEMORY, _load, max_stale=IPO_REFRESH)
+        return _refresh_flags(dict(value))
     except Exception as e:
-        return {"items": [], "source": "unavailable", "notice": f"Live IPO feed is unavailable right now ({e}). Please try again later."}
+        return {"items": [], "source": "unavailable",
+                "notice": f"The IPO feed is not answering right now because {e}. Live IPO headlines are shown below meanwhile."}
