@@ -650,7 +650,8 @@ def _limit_kind(r: Any) -> str:
     text = getattr(r, "text", "") or ""
     m = re.search(r"\((RPM|RPD|TPM|TPD|ASH|ASD)\)", text)
     if m:
-        return f" {m.group(1)}"
+        nums = re.search(r"Limit (\d+), Used (\d+), Requested (\d+)", text)
+        return f" {m.group(1)}" + (f" (limit {nums.group(1)}, used {nums.group(2)}, asked {nums.group(3)})" if nums else "")
     try:
         msg = str(json.loads(text).get("error", {}).get("message") or "")
     except Exception:
