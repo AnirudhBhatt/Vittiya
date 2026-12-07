@@ -35,7 +35,7 @@ VITTIYA is a web terminal for Indian and global markets. It combines live prices
 | **IPOs** | The full history of Mainboard and SME issues (1,200+), open, upcoming, closed and listed, with price band, GMP, subscription and listing gains. Search across all of them and track the issues you applied for. |
 | **Commodities** | Energy, metals and agricultural futures with session ranges and the Indian sectors each one affects. |
 | **FX & Currency** | Live rupee cross rates, a conversion cost calculator (markup, GST slabs, fixed fees) and history charts. |
-| **Market Heatmap** | Sector treemap of the Nifty 50, Nifty Next 50, Nifty Midcap 150, Nifty Bank and Nifty IT members: tiles sized by value traded (or equal), coloured by today's live move, with hover cards (price, intraday sparkline, value traded), breadth, median move, strongest and weakest sector, a sector strength chart and top movers. A World markets view shows country benchmarks grouped by region, a map with trade lanes that matter to India, and country headlines. |
+| **Market Heatmap** | Sector treemap of the Nifty 50, Nifty Next 50, Nifty Midcap 150, Nifty Bank and Nifty IT members: tiles sized by value traded (or equal), coloured by today's live move, with hover cards (price, intraday sparkline, value traded), breadth, median move, strongest and weakest sector, a sector strength chart and top movers. A World markets view shows country benchmarks grouped by region, a map with trade lanes that matter to India, country headlines, and below them a world heatmap in the same treemap style: about 37 major indices across the Americas, Europe, Asia Pacific and the Middle East and Africa, each with its live move, session status, region strength and the biggest movers. |
 | **Screeners** | Eleven technical screens over about 250 stocks (Nifty 50, Next 50 and Midcap 150) computed from live daily candles: resistance breakouts and support breakdowns (20-day), MACD crosses, RSI oversold and overbought, 52-week highs and lows, volume shockers (2.5x the 20-day average) and golden and death crosses. Results show RSI, volume ratio, 52-week range position, a 60-day chart and the other screens each stock triggers. |
 | **Supply Chain** | Input sensitivities, suppliers, customers and revenue mix for major Indian companies, with live prices for each input. |
 | **Portfolio Stress Test** | Enter holdings, choose or type a shock, and get an estimated move per stock from its sector link and 1-year beta to the Nifty 50. |
@@ -74,7 +74,7 @@ React + Vite frontend  ──/api──▶  FastAPI backend  ──▶  Yahoo Fi
 | `causal.py` | Weighted causal DAG, trigger parsing, topological propagation, scoring |
 | `voice.py` | Speech to text and natural voice through the Groq API |
 | `paper.py` | Paper trading review: FIFO replay, live valuation, benchmark and habit analysis |
-| `heatmap.py` | Index constituents by sector with live moves for the stock heatmap |
+| `heatmap.py` | Index constituents by sector with live moves for the stock heatmap, and the world index heatmap |
 | `screens.py` | Technical indicators (RSI, MACD, moving averages, 20-day and 52-week extremes, volume ratio) and the eleven screens |
 | `universe.py` | Every NSE, BSE and US-listed stock (NSE securities lists, NSE and BSE bhavcopies, NASDAQ Trader symbol directory) |
 | `ipo.py` | Live IPO and GMP feed (shown as unavailable when the source is down) |
@@ -101,6 +101,7 @@ React + Vite frontend  ──/api──▶  FastAPI backend  ──▶  Yahoo Fi
 | GET | `/api/markets/overview` | Indices, Nifty 50, movers, sectors, breadth |
 | GET | `/api/commodities`, `/api/fx`, `/api/heatmap` | Commodity, currency and country index quotes |
 | GET | `/api/heatmap/stocks?index=nifty50\|next50\|midcap150\|bank\|it` | Index members by sector with live moves, breadth and sector strength |
+| GET | `/api/heatmap/world` | Major world indices by region with live moves, session status, breadth and region strength |
 | GET | `/api/screens` | Technical screens with counts and per-stock indicators |
 | GET | `/api/news`, `/api/news/search?q=` | Analysed news feed and search |
 | GET | `/api/universe?market=india\|us&q=&exchange=&industry=&sort=&page=` | All listed stocks in India or the US |

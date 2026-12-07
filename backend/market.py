@@ -58,13 +58,49 @@ async def _get_json(path: str, params: Dict[str, Any]) -> Any:
 # Exchange sessions (used to tell users whether a price is live or a close)
 # ---------------------------------------------------------------------------
 SESSIONS = {
-    # venue: (timezone, open HH:MM, close HH:MM)
+    # venue: (timezone, open HH:MM, close HH:MM). Lunch breaks are ignored; the freshness check below covers them.
     "NSE": ("Asia/Kolkata", (9, 15), (15, 30)),
     "NYSE": ("America/New_York", (9, 30), (16, 0)),
     "LSE": ("Europe/London", (8, 0), (16, 30)),
     "TSE": ("Asia/Tokyo", (9, 0), (15, 30)),
     "XETRA": ("Europe/Berlin", (9, 0), (17, 30)),
+    "EU": ("Europe/Berlin", (9, 0), (17, 30)),  # Euronext, SIX, BME, Borsa Italiana, Nasdaq Nordic (all on CET)
     "HKEX": ("Asia/Hong_Kong", (9, 30), (16, 0)),
+    "SSE": ("Asia/Shanghai", (9, 30), (15, 0)),
+    "KRX": ("Asia/Seoul", (9, 0), (15, 30)),
+    "TWSE": ("Asia/Taipei", (9, 0), (13, 30)),
+    "ASX": ("Australia/Sydney", (10, 0), (16, 10)),
+    "SGX": ("Asia/Singapore", (9, 0), (17, 0)),
+    "IDX": ("Asia/Jakarta", (9, 0), (16, 0)),
+    "BURSA": ("Asia/Kuala_Lumpur", (9, 0), (17, 0)),
+    "NZX": ("Pacific/Auckland", (10, 0), (16, 45)),
+    "SET": ("Asia/Bangkok", (10, 0), (16, 30)),
+    "TADAWUL": ("Asia/Riyadh", (10, 0), (15, 10)),
+    "TASE": ("Asia/Jerusalem", (9, 30), (17, 30)),
+    "JSE": ("Africa/Johannesburg", (9, 0), (17, 0)),
+    "EGX": ("Africa/Cairo", (10, 0), (14, 30)),
+    "BIST": ("Europe/Istanbul", (10, 0), (18, 0)),
+    "B3": ("America/Sao_Paulo", (10, 0), (18, 0)),
+    "BMV": ("America/Mexico_City", (8, 30), (15, 0)),
+    "BYMA": ("America/Argentina/Buenos_Aires", (11, 0), (17, 0)),
+}
+# Days with no trading (Monday = 0). Gulf and Egyptian markets close Friday and Saturday; Tel Aviv only
+# Saturday here, so either of its trading weeks is covered (the freshness check settles Sundays).
+WEEKENDS = {"TADAWUL": {4, 5}, "EGX": {4, 5}, "TASE": {5}}
+
+_INDEX_VENUES = {
+    "^FTSE": "LSE", "^N225": "TSE", "^GDAXI": "XETRA", "^HSI": "HKEX", "000001.SS": "SSE", "399001.SZ": "SSE",
+    "^KS11": "KRX", "^KQ11": "KRX", "^TWII": "TWSE", "^AXJO": "ASX", "^AORD": "ASX", "^STI": "SGX", "^JKSE": "IDX",
+    "^KLSE": "BURSA", "^NZ50": "NZX", "^SET.BK": "SET", "^TASI.SR": "TADAWUL", "^TA125.TA": "TASE", "^J203.JO": "JSE",
+    "^CASE30": "EGX", "XU100.IS": "BIST", "^FCHI": "EU", "^STOXX50E": "EU", "^IBEX": "EU", "FTSEMIB.MI": "EU",
+    "^SSMI": "EU", "^AEX": "EU", "^OMX": "EU", "^BFX": "EU", "^BVSP": "B3", "^MXX": "BMV", "^MERV": "BYMA",
+}
+_SUFFIX_VENUES = {
+    ".L": "LSE", ".T": "TSE", ".DE": "XETRA", ".F": "XETRA", ".HK": "HKEX", ".SS": "SSE", ".SZ": "SSE", ".KS": "KRX",
+    ".KQ": "KRX", ".TW": "TWSE", ".TWO": "TWSE", ".AX": "ASX", ".SI": "SGX", ".JK": "IDX", ".KL": "BURSA", ".NZ": "NZX",
+    ".BK": "SET", ".SR": "TADAWUL", ".TA": "TASE", ".JO": "JSE", ".CA": "EGX", ".IS": "BIST", ".PA": "EU", ".AS": "EU",
+    ".BR": "EU", ".MC": "EU", ".MI": "EU", ".SW": "EU", ".ST": "EU", ".SA": "B3", ".MX": "BMV", ".BA": "BYMA",
+    ".TO": "NYSE", ".V": "NYSE",
 }
 
 
@@ -76,14 +112,12 @@ def venue_for(yf_symbol: str) -> str:
         return "FUT"
     if s.endswith("=X"):
         return "FX"
-    if s in {"^FTSE"} or s.endswith(".L"):
-        return "LSE"
-    if s in {"^N225"} or s.endswith(".T"):
-        return "TSE"
-    if s in {"^GDAXI"}:
-        return "XETRA"
-    if s in {"^HSI"} or s.endswith(".HK"):
-        return "HKEX"
+    if s in _INDEX_VENUES:
+        return _INDEX_VENUES[s]
+    if "." in s:
+        venue = _SUFFIX_VENUES.get(s[s.rindex("."):])
+        if venue:
+            return venue
     if s.startswith("^") or "." not in s:
         return "NYSE"
     return "OTHER"
@@ -94,7 +128,7 @@ def is_session_open(venue: str, now: Optional[datetime] = None) -> bool:
     if venue in SESSIONS:
         tz, (oh, om), (ch, cm) = SESSIONS[venue]
         local = now.astimezone(ZoneInfo(tz))
-        if local.weekday() >= 5:
+        if local.weekday() in WEEKENDS.get(venue, {5, 6}):
             return False
         mins = local.hour * 60 + local.minute
         return oh * 60 + om <= mins <= ch * 60 + cm

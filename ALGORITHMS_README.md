@@ -66,7 +66,7 @@ One unit of sector impact is treated as roughly an 8% move; β defaults to 1 whe
 
 ## 3. Market sessions (`backend/market.py`)
 
-Each venue has a timezone and session hours (NSE 09:15 to 15:30 Asia/Kolkata, NYSE 09:30 to 16:00 America/New_York, LSE, Xetra, TSE, HKEX). Futures follow CME Globex hours and FX trades from Sunday 17:00 to Friday 17:00 New York time. A quote is `OPEN` only inside the session and when its last trade is less than 45 minutes old, which catches exchange holidays without a holiday table.
+Each venue has a timezone and session hours (NSE 09:15 to 15:30 Asia/Kolkata, NYSE 09:30 to 16:00 America/New_York, LSE, Xetra and the other European exchanges, TSE, HKEX, Shanghai, Korea, Taiwan, ASX, Singapore, Jakarta, Bursa Malaysia, NZX, Thailand, Tadawul, Tel Aviv, Johannesburg, Cairo, Istanbul, B3, Mexico and Buenos Aires). Weekends follow each venue: Saturday and Sunday by default, Friday and Saturday for Tadawul and Cairo, Saturday only for Tel Aviv. A symbol is matched to its venue by its exact index code or its exchange suffix. Futures follow CME Globex hours and FX trades from Sunday 17:00 to Friday 17:00 New York time. A quote is `OPEN` only inside the session and when its last trade is less than 45 minutes old, which catches exchange holidays without a holiday table.
 
 ---
 
@@ -101,6 +101,7 @@ The latest session is excluded from the reference highs, lows and averages so a 
 - **Sector strength** = traded-value weighted mean move: `Σ (w_i × change_i) / Σ w_i`, with `w_i` the stock's traded value in the latest session.
 - **Layout.** A squarified treemap (Bruls, Huizing and van Wijk): sectors are laid out first by total weight, then stocks inside each sector. Items are sorted by area and added to the current row while that improves the worst aspect ratio `max(side² × max / sum², sum² / (side² × min))`; otherwise the row is fixed and a new one starts along the shorter side. Tiles stay close to square, which keeps them readable.
 - **Colour.** A diverging scale: neutral grey at 0%, full green or red at ±3%, linearly mixed in between.
+- **World heatmap.** The same layout with equal areas for about 37 major indices grouped by region; region strength is the simple mean of its indices' moves, since index turnover is not comparable across currencies.
 
 ---
 

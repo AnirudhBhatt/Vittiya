@@ -115,7 +115,7 @@ export const Treemap: React.FC<{
               key={s.symbol}
               type="button"
               aria-label={`${s.name} ${signed(s.change_pct)}`}
-              onClick={() => onSelect(s.symbol)}
+              onClick={() => onSelect(s.ticker ?? s.symbol)}
               onMouseMove={(e) => {
                 const box = ref.current!.getBoundingClientRect();
                 setHover({ s, x: e.clientX - box.left, y: e.clientY - box.top });
@@ -133,7 +133,7 @@ export const Treemap: React.FC<{
                   {signed(s.change_pct)}
                 </span>
               )}
-              {showPrice && <span className="mt-1 text-[10px] tabular-nums text-white/70">₹{formatNumber(s.price)}</span>}
+              {showPrice && <span className="mt-1 text-[10px] tabular-nums text-white/70">{s.price_prefix ?? '₹'}{formatNumber(s.price)}</span>}
             </button>
           );
         })
@@ -159,18 +159,18 @@ const HoverCard: React.FC<{ s: HeatmapStock; x: number; y: number; width: number
         <span className={`text-xs font-bold tabular-nums px-2 py-0.5 rounded-md ${up ? 'bg-[var(--up-soft)] text-up' : 'bg-[var(--down-soft)] text-down'}`}>{signed(s.change_pct)}</span>
       </div>
       <div className="flex items-end justify-between">
-        <div className="text-xl font-bold tabular-nums tracking-tight">₹{formatNumber(s.price)}</div>
+        <div className="text-xl font-bold tabular-nums tracking-tight">{s.price_prefix ?? '₹'}{formatNumber(s.price)}</div>
         <Sparkline data={s.sparkline} positive={up} width={96} height={30} />
       </div>
       <div className="flex justify-between text-[11px] text-[var(--text-muted)] pt-1 border-t border-[var(--border-color)]">
         <span>{short(s.sector)}</span>
-        <span>Traded ₹{formatNumber(s.value_traded, 0)} Cr</span>
+        <span>{s.note ?? `Traded ₹${formatNumber(s.value_traded, 0)} Cr`}</span>
       </div>
     </div>
   );
 };
 
-const Legend: React.FC = () => {
+export const Legend: React.FC = () => {
   const light = useLightTheme();
   const steps = [-3, -2, -1, 0, 1, 2, 3];
   return (

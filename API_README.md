@@ -31,7 +31,7 @@ All responses are JSON unless stated otherwise. Market data is always fetched li
 | `/api/ipos` | 21600, served stale for up to a day while refreshing (the IPO API allows a few calls a day) |
 | `/api/universe`, `/api/search`, `/api/screens` | 600 |
 | `/api/news`, `/api/causal/live` | 120 |
-| `/api/heatmap/stocks` | 45 |
+| `/api/heatmap/stocks`, `/api/heatmap/world` | 45 |
 | `/api/stock/*`, `/api/candles/*` | 30 |
 | everything else public | 15 |
 | `/api/state`, `/api/history`, `/api/paper`, `/api/voice`, `/api/chat`, `/api/simulate`, `/api/portfolio`, `/api/health` | not cached |
@@ -72,6 +72,7 @@ All responses are JSON unless stated otherwise. Market data is always fetched li
 | `GET /api/fx` | Rupee cross rates. |
 | `GET /api/heatmap` | Benchmark index quote for each country on the world map. |
 | `GET /api/heatmap/stocks?index=nifty50` | Stock heatmap. `index` is `nifty50`, `next50`, `midcap150`, `bank` or `it`. Returns `items` (symbol, name, sector, price, `change_pct`, `value_traded` in ₹ crore from the latest session, intraday `sparkline`), `sectors` (traded-value weighted change, advancers, decliners), `advancers`, `decliners`, `unchanged`, `market_state`, `session_date` and the source note. |
+| `GET /api/heatmap/world` | World heatmap of about 37 major indices (S&P 500, Nasdaq, FTSE 100, DAX, Nikkei 225, Hang Seng, Nifty 50, Tadawul, JSE and others). Same shape as the stock heatmap: `items` carry `symbol` (short label), `ticker` (Yahoo symbol), `name` (index and country), `sector` (region), `price`, `change_pct`, `sparkline`, `market_state` and a `note`; `sectors` are regions with the simple average move. Also `open_count` (indices trading now). An index with no live quote is left out rather than shown as unchanged. |
 
 ### Technical screens
 
@@ -151,7 +152,7 @@ A sync code (`xxxx-xxxx-xxxx-xxxx`, lowercase letters and digits) identifies a u
 | `backend/market.py` | Quotes, candles, stock detail, search, sessions |
 | `backend/symbols.py` | Symbol aliases and index, commodity and FX lists |
 | `backend/universe.py` | `/api/universe` |
-| `backend/heatmap.py` | `/api/heatmap/stocks` |
+| `backend/heatmap.py` | `/api/heatmap/stocks`, `/api/heatmap/world` |
 | `backend/screens.py` | `/api/screens` and the agent's technical screen tool |
 | `backend/news.py` | `/api/news`, `/api/news/search` |
 | `backend/causal.py` | `/api/simulate`, `/api/causal/*`, news ripple effects |

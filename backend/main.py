@@ -51,6 +51,7 @@ _CDN_TTL = [
     ("/api/ipos", 21600),
     ("/api/universe", 600),
     ("/api/heatmap/stocks", 45),
+    ("/api/heatmap/world", 45),
     ("/api/screens", 600),
     ("/api/news", 120),
     ("/api/causal/live", 120),
@@ -237,6 +238,12 @@ async def heatmap():
 async def heatmap_stocks(index: str = "nifty50"):
     """Index constituents grouped by sector with live moves, for the stock heatmap."""
     return await _safe(stock_heatmap.stocks(index), "Stock heatmap")
+
+
+@app.get("/api/heatmap/world")
+async def heatmap_world():
+    """Benchmark indices worldwide grouped by region with live moves, for the world treemap."""
+    return await _safe(stock_heatmap.world(), "World heatmap")
 
 
 @app.get("/api/screens")

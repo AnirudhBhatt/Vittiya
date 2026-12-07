@@ -91,3 +91,88 @@ async def stocks(index: str = "nifty50") -> Dict[str, Any]:
         "size_basis": "Traded value in the latest NSE session (₹ Cr)",
         "source": "Constituents: NSE Indices. Prices: live quotes. Traded value: NSE bhavcopy.",
     }
+
+
+# ---------------------------------------------------------------------------
+# World indices: benchmark indices grouped by region, for the world treemap
+# ---------------------------------------------------------------------------
+# (Yahoo symbol, tile label, country, full name, region)
+WORLD: List[tuple] = [
+    ("^GSPC", "S&P 500", "United States", "S&P 500", "Americas"),
+    ("^IXIC", "Nasdaq", "United States", "Nasdaq Composite", "Americas"),
+    ("^DJI", "Dow", "United States", "Dow Jones Industrial Average", "Americas"),
+    ("^RUT", "Russell 2000", "United States", "Russell 2000", "Americas"),
+    ("^GSPTSE", "TSX", "Canada", "S&P/TSX Composite", "Americas"),
+    ("^BVSP", "Bovespa", "Brazil", "Ibovespa", "Americas"),
+    ("^MXX", "IPC", "Mexico", "S&P/BMV IPC", "Americas"),
+    ("^MERV", "Merval", "Argentina", "S&P Merval", "Americas"),
+    ("^FTSE", "FTSE 100", "United Kingdom", "FTSE 100", "Europe"),
+    ("^GDAXI", "DAX", "Germany", "DAX 40", "Europe"),
+    ("^FCHI", "CAC 40", "France", "CAC 40", "Europe"),
+    ("^STOXX50E", "Stoxx 50", "Eurozone", "Euro Stoxx 50", "Europe"),
+    ("^IBEX", "IBEX 35", "Spain", "IBEX 35", "Europe"),
+    ("FTSEMIB.MI", "FTSE MIB", "Italy", "FTSE MIB", "Europe"),
+    ("^SSMI", "SMI", "Switzerland", "Swiss Market Index", "Europe"),
+    ("^AEX", "AEX", "Netherlands", "AEX", "Europe"),
+    ("^OMX", "OMXS30", "Sweden", "OMX Stockholm 30", "Europe"),
+    ("^BFX", "BEL 20", "Belgium", "BEL 20", "Europe"),
+    ("XU100.IS", "BIST 100", "Turkey", "BIST 100", "Europe"),
+    ("^NSEI", "Nifty 50", "India", "Nifty 50", "Asia Pacific"),
+    ("^BSESN", "Sensex", "India", "BSE Sensex", "Asia Pacific"),
+    ("^N225", "Nikkei", "Japan", "Nikkei 225", "Asia Pacific"),
+    ("000001.SS", "Shanghai", "China", "SSE Composite", "Asia Pacific"),
+    ("399001.SZ", "Shenzhen", "China", "SZSE Component", "Asia Pacific"),
+    ("^HSI", "Hang Seng", "Hong Kong", "Hang Seng Index", "Asia Pacific"),
+    ("^KS11", "KOSPI", "South Korea", "KOSPI", "Asia Pacific"),
+    ("^TWII", "TAIEX", "Taiwan", "TAIEX", "Asia Pacific"),
+    ("^AXJO", "ASX 200", "Australia", "S&P/ASX 200", "Asia Pacific"),
+    ("^STI", "STI", "Singapore", "Straits Times Index", "Asia Pacific"),
+    ("^JKSE", "JCI", "Indonesia", "Jakarta Composite", "Asia Pacific"),
+    ("^KLSE", "KLCI", "Malaysia", "FTSE Bursa Malaysia KLCI", "Asia Pacific"),
+    ("^NZ50", "NZX 50", "New Zealand", "S&P/NZX 50", "Asia Pacific"),
+    ("^SET.BK", "SET", "Thailand", "SET Index", "Asia Pacific"),
+    ("^TASI.SR", "Tadawul", "Saudi Arabia", "Tadawul All Share", "Middle East & Africa"),
+    ("^TA125.TA", "TA-125", "Israel", "TA-125", "Middle East & Africa"),
+    ("^J203.JO", "JSE", "South Africa", "FTSE/JSE All Share", "Middle East & Africa"),
+    ("^CASE30", "EGX 30", "Egypt", "EGX 30", "Middle East & Africa"),
+]
+
+
+async def world() -> Dict[str, Any]:
+    live = (await market.quotes([w[0] for w in WORLD], ttl=60))["quotes"]
+    items = []
+    for yf, label, country, full, region in WORLD:
+        q = live.get(yf)
+        if not q or q.get("price") is None or q.get("change_pct") is None or not q.get("sparkline"):
+            continue  # no recent prints: left out rather than shown with a flat 0% that may not be true
+        state = q.get("market_state", "CLOSED")
+        items.append({
+            "symbol": label, "ticker": yf, "name": f"{full} · {country}", "sector": region,
+            "price": q["price"], "change_pct": round(q["change_pct"], 2), "value_traded": 0,
+            "sparkline": (q.get("sparkline") or [])[-30:], "market_state": state, "price_prefix": "",
+            "note": f"{country} · {'open now' if state == 'OPEN' else 'closed'}",
+            "stale": bool(q.get("stale")),
+        })
+
+    regions: Dict[str, Dict[str, Any]] = {}
+    for i in items:
+        r = regions.setdefault(i["sector"], {"sector": i["sector"], "count": 0, "advancers": 0, "decliners": 0, "sum": 0.0})
+        r["count"] += 1
+        r["advancers"] += i["change_pct"] > 0
+        r["decliners"] += i["change_pct"] < 0
+        r["sum"] += i["change_pct"]
+    region_list = sorted(({"sector": r["sector"], "count": r["count"], "advancers": r["advancers"], "decliners": r["decliners"],
+                           "change_pct": round(r["sum"] / r["count"], 2)} for r in regions.values()),
+                         key=lambda r: -r["change_pct"])
+    return {
+        "index": "world", "index_name": "World indices", "indices": [],
+        "items": items, "sectors": region_list,
+        "advancers": sum(1 for i in items if i["change_pct"] > 0),
+        "decliners": sum(1 for i in items if i["change_pct"] < 0),
+        "unchanged": sum(1 for i in items if i["change_pct"] == 0),
+        "open_count": sum(1 for i in items if i["market_state"] == "OPEN"),
+        "market_state": "OPEN" if any(i["market_state"] == "OPEN" for i in items) else "CLOSED",
+        "session_date": None, "as_of": int(time.time()),
+        "size_basis": "Every index gets the same area; region strength is the simple average of its indices",
+        "source": "Live index quotes from Yahoo Finance.",
+    }

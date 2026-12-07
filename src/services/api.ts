@@ -333,6 +333,13 @@ export interface HeatmapStock {
   change_pct: number;
   value_traded: number;
   sparkline: number[];
+  /** Symbol to open when it differs from the tile label (world indices). */
+  ticker?: string;
+  /** Shown before prices; defaults to ₹ (empty for index points). */
+  price_prefix?: string;
+  /** Replaces the traded-value line in the hover card. */
+  note?: string;
+  market_state?: MarketState;
 }
 
 export interface StockHeatmap {
@@ -507,6 +514,7 @@ export const api = {
     }>('/api/heatmap'),
   screens: () => get<ScreensData>('/api/screens'),
   stockHeatmap: (index: string) => get<StockHeatmap>(`/api/heatmap/stocks?index=${encodeURIComponent(index)}`),
+  worldHeatmap: () => get<StockHeatmap & { open_count: number }>('/api/heatmap/world'),
   news: (category = 'ALL', scope = 'ALL', limit = 60) =>
     get<NewsFeed>(`/api/news?category=${encodeURIComponent(category)}&scope=${encodeURIComponent(scope)}&limit=${limit}`),
   newsSearch: (q: string, limit = 12) =>
