@@ -39,7 +39,7 @@ async def transcribe(audio: bytes, mime: str, language: Optional[str] = None) ->
     if len(audio) > MAX_AUDIO:
         raise VoiceError(413, "Recording is too long")
     ext = "mp4" if "mp4" in mime else "ogg" if "ogg" in mime else "wav" if "wav" in mime else "webm"
-    data = {"model": STT_MODEL, "response_format": "json", "temperature": "0",
+    data = {"model": STT_MODEL, "response_format": "verbose_json", "temperature": "0",
             "prompt": "VITTIYA stock market app. NSE, BSE, Nifty, Sensex, IPO, GMP, SIP, paper trading, rupees, crore, lakh."}
     if language in ("en", "hi"):
         data["language"] = language
@@ -47,7 +47,18 @@ async def transcribe(audio: bytes, mime: str, language: Optional[str] = None) ->
                                    data=data, files={"file": (f"speech.{ext}", audio, mime or "audio/webm")}, timeout=30)
     if r.status_code != 200:
         raise VoiceError(429 if r.status_code == 429 else 502, f"Transcription failed ({r.status_code})")
-    return (r.json().get("text") or "").strip()
+    return _spoken_text(r.json())
+
+
+def _spoken_text(result: dict) -> str:
+    """The transcript without segments Whisper itself marks as probably not speech
+    (it tends to invent "Thank you." for background noise)."""
+    segments = result.get("segments")
+    if not isinstance(segments, list) or not segments:
+        return (result.get("text") or "").strip()
+    kept = [str(s.get("text") or "").strip() for s in segments
+            if not (float(s.get("no_speech_prob") or 0) > 0.6 and float(s.get("avg_logprob") or 0) < -0.7)]
+    return " ".join(t for t in kept if t).strip()
 
 
 def _clean(text: str) -> str:

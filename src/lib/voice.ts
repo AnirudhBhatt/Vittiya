@@ -73,7 +73,9 @@ export class LiveMic {
 
   /**
    * Records until the speaker pauses. Resolves with the audio, or null when
-   * nobody spoke before `noSpeechMs` or the capture was cancelled.
+   * nobody spoke before `noSpeechMs` or the capture was cancelled. A pause right
+   * after the first words ("So… ", "I want to…") gets extra time, since people
+   * often stop to think before the rest of the sentence.
    */
   capture(opts: { onLevel?: (v: number) => void; onSpeech?: () => void; signal?: AbortSignal; silenceMs?: number; noSpeechMs?: number; maxMs?: number } = {}): Promise<Blob | null> {
     const { silenceMs = 1100, noSpeechMs = 8000, maxMs = 20000 } = opts;
@@ -87,6 +89,7 @@ export class LiveMic {
       let floor = 0.01;
       let calibrated = 0;
       let spoke = false;
+      let firstLoud = 0;
       let lastLoud = 0;
       let cancelled = false;
       let timer = 0;
@@ -120,11 +123,15 @@ export class LiveMic {
         }
         const threshold = Math.max(0.018, floor * 2.8);
         if (level > threshold) {
-          if (!spoke) opts.onSpeech?.();
+          if (!spoke) {
+            opts.onSpeech?.();
+            firstLoud = now;
+          }
           spoke = true;
           lastLoud = now;
         }
-        if (spoke && now - lastLoud > silenceMs) end(true);
+        const needed = lastLoud - firstLoud < 1500 ? silenceMs + 600 : silenceMs;
+        if (spoke && now - lastLoud > needed) end(true);
         else if (!spoke && now - started > noSpeechMs) end(true);
         else if (now - started > maxMs) end(true);
       }, 50);

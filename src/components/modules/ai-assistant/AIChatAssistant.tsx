@@ -1,29 +1,15 @@
 import { getSyncCode, logHistory } from '../../../lib/sync';
 import React, { useEffect, useRef, useState } from 'react';
-import { ArrowRight, Bot, CheckCircle2, ChevronDown, Loader2, Mic, RefreshCw, Send, Square, User, Volume2, VolumeX, Wrench, XCircle } from 'lucide-react';
+import { ArrowRight, Bot, CheckCircle2, ChevronDown, Loader2, Mic, RefreshCw, Send, ShieldCheck, Square, User, Volume2, VolumeX, Wrench, XCircle } from 'lucide-react';
 import { canListen, listen, stopSpeaking } from '../../../lib/speech';
 import { runActions, type AppHandlers } from '../../../lib/appActions';
 import { Speaker, unlockAudio } from '../../../lib/voice';
 import { api, type AgentStep } from '../../../services/api';
 import { useApi } from '../../../hooks/useApi';
 import { usePersistentState } from '../../../hooks/usePersistentState';
+import { CHAT_KEY, WELCOME, contextSize, newId, toApiHistory, trimChat, type ChatMessage } from '../../../lib/conversation';
 
-interface ChatMessage {
-  id: string;
-  role: 'user' | 'assistant';
-  content: string;
-  time: number;
-  tab?: string | null;
-  tabName?: string | null;
-  symbol?: string;
-  tools?: string[];
-  steps?: AgentStep[];
-  elapsed?: number;
-  notice?: string;
-  error?: boolean;
-}
-
-const THINKING = ['Planning the research', 'Gathering live market data', 'Reading news and sources', 'Cross-checking the numbers', 'Writing the answer'];
+const THINKING = ['Reading the conversation', 'Planning the research', 'Gathering live market data', 'Reading news and sources', 'Writing the draft', 'Second model is cross-checking'];
 
 const AgentTrace: React.FC<{ steps: AgentStep[]; elapsed?: number }> = ({ steps, elapsed }) => {
   const [open, setOpen] = useState(false);
@@ -83,14 +69,6 @@ const TOOL_LABELS: Record<string, string> = {
   stress_test_portfolio: 'Stress test',
   get_my_portfolio: 'My portfolio',
   plan_allocation: 'Allocation plan'
-};
-
-const WELCOME: ChatMessage = {
-  id: 'welcome',
-  role: 'assistant',
-  content:
-    'Hi! I answer with **live data**: quotes for NSE/BSE and global markets, analysed news, IPOs, macro "what-if" scenarios through the causal engine, and SIP/EMI maths.\n\nYou can also ask general questions, about economics, current affairs or this project, and I will add news and reference links where they help.',
-  time: Date.now()
 };
 
 /** Minimal, safe markdown: paragraphs, bullet lists, tables, **bold**, `code` and http(s) links. */
@@ -182,7 +160,7 @@ function Markdown({ text }: { text: string }) {
 
 export const AIChatAssistant: React.FC<Props> = ({ onNavigateTab, onSelectStock, handlers }) => {
   const speaker = useRef(new Speaker());
-  const [messages, setMessages] = usePersistentState<ChatMessage[]>('vittiya_chat', [WELCOME]);
+  const [messages, setMessages] = usePersistentState<ChatMessage[]>(CHAT_KEY, [WELCOME]);
   const [input, setInput] = useState('');
   const [busy, setBusy] = useState(false);
   const endRef = useRef<HTMLDivElement>(null);
@@ -222,34 +200,34 @@ export const AIChatAssistant: React.FC<Props> = ({ onNavigateTab, onSelectStock,
     unlockAudio();
     const q = text.trim();
     if (!q || busy) return;
-    const userMsg: ChatMessage = { id: `u-${Date.now()}`, role: 'user', content: q, time: Date.now() };
-    const next = [...messages, userMsg];
+    const spoken = viaVoice.current;
+    const userMsg: ChatMessage = { id: newId('u'), role: 'user', content: q, time: Date.now(), voice: spoken || undefined };
+    const next = trimChat([...messages, userMsg]);
     setMessages(next);
     setInput('');
     setBusy(true);
     try {
-      const history = next
-        .filter((m) => m.id !== 'welcome' && !m.error)
-        .slice(-12)
-        .map((m) => ({ role: m.role, content: m.content }));
-      const res = await api.chat(history, getSyncCode());
+      const res = await api.chat(toApiHistory(next), getSyncCode());
       logHistory('question', q, { tab: res.tab ?? null, tools: res.tools_used });
-      setMessages((prev) => [
-        ...prev,
-        {
-          id: `a-${Date.now()}`,
-          role: 'assistant',
-          content: res.reply,
-          time: Date.now(),
-          tab: res.tab,
-          tabName: res.tabName,
-          symbol: res.symbol,
-          tools: res.tools_used,
-          steps: res.steps,
-          elapsed: res.elapsed,
-          notice: res.notice
-        }
-      ]);
+      setMessages((prev) =>
+        trimChat([
+          ...prev,
+          {
+            id: newId('a'),
+            role: 'assistant',
+            content: res.reply,
+            time: Date.now(),
+            tab: res.tab,
+            tabName: res.tabName,
+            symbol: res.symbol,
+            tools: res.tools_used,
+            steps: res.steps,
+            elapsed: res.elapsed,
+            notice: res.notice,
+            team: res.team
+          }
+        ])
+      );
       if (speakReplies || viaVoice.current) {
         speaker.current.voice = localStorage.getItem('vittiya_voice_name') || 'hannah';
         speaker.current.lang = localStorage.getItem('vittiya_voice_lang') || 'en-IN';
@@ -263,7 +241,7 @@ export const AIChatAssistant: React.FC<Props> = ({ onNavigateTab, onSelectStock,
         if (results.length) {
           setMessages((prev) => [
             ...prev,
-            { id: `x-${Date.now()}`, role: 'assistant', content: results.map((r) => `${r.ok ? '✓' : '✗'} ${r.text}`).join('\n'), time: Date.now(), error: results.some((r) => !r.ok) }
+            { id: newId('x'), role: 'assistant', content: results.map((r) => `${r.ok ? '✓' : '✗'} ${r.text}`).join('\n'), time: Date.now(), error: results.some((r) => !r.ok) }
           ]);
         }
         void runActions(res.actions.filter((a) => moves.has(a.type)), handlers);
@@ -271,7 +249,7 @@ export const AIChatAssistant: React.FC<Props> = ({ onNavigateTab, onSelectStock,
     } catch (e) {
       setMessages((prev) => [
         ...prev,
-        { id: `e-${Date.now()}`, role: 'assistant', content: `Sorry, I couldn't reach the assistant: ${(e as Error).message}`, time: Date.now(), error: true }
+        { id: newId('e'), role: 'assistant', content: `Sorry, I couldn't reach the assistant: ${(e as Error).message}`, time: Date.now(), error: true }
       ]);
     } finally {
       setBusy(false);
@@ -293,7 +271,10 @@ export const AIChatAssistant: React.FC<Props> = ({ onNavigateTab, onSelectStock,
           <div className="min-w-0">
             <h2 className="font-bold text-base">VITTIYA Agent</h2>
             <p className="text-[11px] text-[var(--text-secondary)] truncate">
-              {health.data?.llm ? 'Autonomous research agent · plans, uses 14 live tools, cross-checks' : 'Live-data tools mode'} · not investment advice
+              {health.data?.llm
+                ? `${health.data.reviewer ? 'Two-model research agent' : 'Autonomous research agent'} · live tools · remembers this conversation`
+                : 'Live-data tools mode'}{' '}
+              · not investment advice
             </p>
           </div>
         </div>
@@ -324,11 +305,28 @@ export const AIChatAssistant: React.FC<Props> = ({ onNavigateTab, onSelectStock,
                   : `card-inner rounded-tl-sm ${m.error ? 'border-[var(--down)]' : ''}`
               }`}
             >
-              {m.role === 'user' ? <p>{m.content}</p> : <Markdown text={m.content} />}
+              {m.role === 'user' ? (
+                <p className="flex items-start gap-1.5">
+                  {m.voice && <Mic className="w-3.5 h-3.5 mt-[3px] shrink-0 opacity-70" aria-label="Spoken" />}
+                  <span>{m.content}</span>
+                </p>
+              ) : (
+                <Markdown text={m.content} />
+              )}
               {m.notice && <p className="text-[11px] text-[var(--warn)]">{m.notice}</p>}
               {m.steps && m.steps.length > 0 && <AgentTrace steps={m.steps} elapsed={m.elapsed} />}
-              {(m.tools?.length || m.tab) && (
+              {(m.tools?.length || m.tab || m.team?.reviewer) && (
                 <div className="flex flex-wrap items-center gap-1.5 pt-2 border-t border-[var(--border-color)]">
+                  {m.team?.reviewer && (
+                    <span
+                      className="chip text-brand"
+                      title={`Drafted by ${m.team.drafter ?? 'the main model'} and cross-checked by ${m.team.reviewer}${m.team.verdict === 'revised' ? ', which refined the answer' : ''}`}
+                    >
+                      <ShieldCheck className="w-3 h-3" />
+                      {m.team.drafter} + {m.team.reviewer}
+                      {m.team.verdict === 'revised' ? ' · refined' : ' · verified'}
+                    </span>
+                  )}
                   {Array.from(new Set(m.tools ?? [])).map((t) => (
                     <span key={t} className="chip"><Wrench className="w-3 h-3" />{TOOL_LABELS[t] ?? t}</span>
                   ))}
@@ -371,7 +369,11 @@ export const AIChatAssistant: React.FC<Props> = ({ onNavigateTab, onSelectStock,
         <input
           value={input}
           onChange={(e) => setInput(e.target.value)}
-          placeholder="Ask anything: a stock, an IPO, a what-if scenario, the economy or this project…"
+          placeholder={
+            contextSize(messages) > 0
+              ? 'Ask a follow-up (“and TCS?”, “compare them”) or anything new…'
+              : 'Ask anything: a stock, an IPO, a what-if scenario, the economy or this project…'
+          }
           className="input flex-1"
           aria-label="Message"
           maxLength={1000}

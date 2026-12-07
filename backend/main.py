@@ -110,12 +110,14 @@ async def _safe(coro, what: str):
 # Health
 # ---------------------------------------------------------------------------
 @app.get("/api/health")
-def health():
+async def health():
     p = assistant.provider()
+    reviewers = await assistant.reviewer_models(p, p["model"]) if p else []
     return {
         "status": "ok",
         "time": int(time.time()),
         "llm": f"{p['name']}:{p['model']}" if p else None,
+        "reviewer": f"{p['name']}:{reviewers[0]}" if reviewers else None,
         "ipo_feed": "live" if os.getenv("IPOGURU_API_KEY") else "not_connected",
         "state_store": store.backend_name(),
     }

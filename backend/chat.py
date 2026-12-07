@@ -17,7 +17,9 @@ import math
 import os
 import re
 import time
-from typing import Any, Dict, List, Optional
+from datetime import datetime
+from typing import Any, Dict, List, Optional, Tuple
+from zoneinfo import ZoneInfo
 
 import causal
 import ipo
@@ -52,6 +54,11 @@ How you work (agent loop):
 2. Act: call tools to gather live data. Call several tools in the same turn when they are independent (for example quotes for several stocks plus news). Use follow-up calls when one result raises a new question.
 3. Check: compare results, spot gaps or contradictions, and call another tool if something important is still unknown.
 4. Answer: give a clear, specific, well-structured answer grounded in the tool results.
+
+Conversation:
+- This is one continuous conversation, by text and by voice. Use the earlier turns: resolve "it", "them", "that stock", "the second one", "same for X", "and TCS?" or "compare them" from context, and never ask the user to repeat something they already said.
+- People often ask in parts. When the latest message continues, narrows or corrects an earlier one ("and also Infosys", "for 10 years", "no, I meant HDFC Bank"), combine them and answer the complete request.
+- Prices and news change, so fetch them again rather than reusing numbers from earlier turns. Stay consistent with what you said before, or say plainly what has changed.
 
 Rules:
 - For prices, IPOs, scenarios, portfolios or arithmetic, always use tools. Never invent numbers; if a tool fails, say the data is unavailable.
@@ -563,9 +570,31 @@ async def run_tool(name: str, args: Dict[str, Any]) -> Any:
 # LLM provider
 # ---------------------------------------------------------------------------
 # Free-tier limits are per model, so when one is busy the next available one answers.
-GROQ_BACKUPS = ["meta-llama/llama-4-scout-17b-16e-instruct", "openai/gpt-oss-20b", "qwen/qwen3-32b",
+# Only ids the provider currently lists are tried (see _available_models).
+GROQ_BACKUPS = ["qwen/qwen3.8-27b", "openai/gpt-oss-20b", "meta-llama/llama-4-scout-17b-16e-instruct", "qwen/qwen3-32b",
                 "llama-3.3-70b-versatile", "llama-3.1-8b-instant"]
+# Second opinion: a model from a different family checks each draft before the user sees it.
+REVIEWERS = ["qwen/qwen3.8-27b", "moonshotai/kimi-k2-instruct-0905", "moonshotai/kimi-k2-instruct", "llama-3.3-70b-versatile",
+             "meta-llama/llama-4-maverick-17b-128e-instruct", "qwen/qwen3-32b", "openai/gpt-oss-20b", "openai/gpt-oss-120b"]
+MODEL_LABELS = {
+    "openai/gpt-oss-120b": "GPT-OSS 120B", "openai/gpt-oss-20b": "GPT-OSS 20B", "qwen/qwen3.8-27b": "Qwen 3.8 27B",
+    "qwen/qwen3-32b": "Qwen3 32B", "moonshotai/kimi-k2-instruct-0905": "Kimi K2", "moonshotai/kimi-k2-instruct": "Kimi K2",
+    "llama-3.3-70b-versatile": "Llama 3.3 70B", "llama-3.1-8b-instant": "Llama 3.1 8B",
+    "meta-llama/llama-4-scout-17b-16e-instruct": "Llama 4 Scout", "meta-llama/llama-4-maverick-17b-128e-instruct": "Llama 4 Maverick",
+}
 _available: Dict[str, Any] = {"at": 0.0, "ids": None}
+
+
+def model_label(model: Optional[str]) -> Optional[str]:
+    if not model:
+        return None
+    return MODEL_LABELS.get(model) or model.split("/")[-1]
+
+
+def _family(model: str) -> str:
+    m = model.lower()
+    vendor = m.split("/")[0] if "/" in m else m.split("-")[0]
+    return "meta" if vendor in ("meta-llama", "meta-models", "llama") else vendor
 
 
 async def _available_models(p: Dict[str, Any]) -> Optional[set]:
@@ -716,39 +745,328 @@ VOICE MODE: the user is talking to you and hears your reply through a speaker, l
 - Reply like a knowledgeable friend speaking: 2 to 5 natural sentences (under 90 words) that directly answer, with the key live numbers and one useful insight or next step. Mention several items inside a sentence, never as a list. No bullet points, tables, headings, links, markdown or "Sources" section; say numbers the way people speak them ("2,546 rupees", "up 1.8 percent").
 - Do not add a TAB line or a disclaimer unless you give an opinion about buying or selling real stocks; paper trades are practice and need none."""
 
+IST = ZoneInfo("Asia/Kolkata")
+
+# ---------------------------------------------------------------------------
+# Conversation memory
+# ---------------------------------------------------------------------------
+HISTORY_BUDGET = {False: 7000, True: 4000}  # characters of recent turns sent word for word (text, voice)
+MAX_TURNS = 12
+_SOURCES = re.compile(r"\n\s*Sources and further reading:", re.I)
+
+
+def _prepare_history(messages: List[Dict[str, Any]], voice: bool) -> Tuple[List[Dict[str, str]], Optional[str]]:
+    """Recent turns word for word within a budget, and older turns as a short digest.
+
+    Consecutive messages from the same side are joined, so a request typed or
+    spoken in parts reaches the model as one turn."""
+    turns: List[Dict[str, str]] = []
+    for m in messages:
+        role, content = m.get("role"), str(m.get("content") or "").strip()
+        if role not in ("user", "assistant") or not content:
+            continue
+        if turns and turns[-1]["role"] == role:
+            turns[-1]["content"] += "\n" + content
+        else:
+            turns.append({"role": role, "content": content})
+    if not turns:
+        return [], None
+    budget, used = HISTORY_BUDGET[voice], 0
+    recent: List[Dict[str, str]] = []
+    for t in reversed(turns):
+        text = t["content"]
+        if t["role"] == "assistant" and any(r["role"] == "assistant" for r in recent):
+            text = _SOURCES.split(text)[0]  # older answers: their source lists are long and not needed for context
+        text = text[: 2000 if t["role"] == "user" else 1800]
+        if recent and (used + len(text) > budget or len(recent) >= MAX_TURNS):
+            break
+        recent.insert(0, {"role": t["role"], "content": text})
+        used += len(text)
+    older = turns[: len(turns) - len(recent)]
+    if not older:
+        return recent, None
+    lines = []
+    for t in older[-10:]:
+        one = re.sub(r"\[([^\]]+)\]\(https?://[^)]+\)", r"\1", _SOURCES.split(t["content"])[0])
+        one = re.sub(r"\s+", " ", one.replace("**", "")).strip()
+        lines.append(f"- {'User' if t['role'] == 'user' else 'You'}: {one[:180]}{'…' if len(one) > 180 else ''}")
+    skipped = len(older) - len(lines)
+    head = "Earlier in this conversation (older turns, summarised, oldest first" + (f"; {skipped} earlier turns not shown" if skipped else "") + "):\n"
+    return recent, head + "\n".join(lines)
+
+
+_STOP = set("""a an the is are was were be been am do does did doing done how what whats which who whom when where why can could
+would will should shall may might must i me my mine we us our you your it its this that these those to of for in on at by with
+about from as and or but if then than so please tell show give get find check let know any some much many more most price prices
+share shares stock stocks quote quotes today todays now current currently latest news update updates trading trade doing performing
+performance perform market markets up down good bad buy sell invest investing worth value rate rates right like also just very really
+there here going happening happen happens spike spikes rise rises rising fall falls falling cut cuts hike hikes crash crashes impact
+effect affect affects year years month months week weeks day days lakh lakhs crore crores rs rupees percent ok okay hey hi hello
+no yes not meant mean sorry actually same about compare versus vs open opened""".split())
+_CONTINUE = re.compile(r"^\s*(?:(?:ok(?:ay)?|and|so)[\s,]+)?(?:and|also|plus|or|now|then|what about|how about|same (?:for|with)|"
+                       r"(?:no|nope|sorry|actually)?[\s,]*i meant|(?:no|nope|sorry|actually)?[\s,]*i mean|no|actually)\b[\s,:-]*", re.I)
+_PRONOUN = re.compile(r"\b(?:it|its|it's|them|they|their|those|these|(?:this|that|the same|the) (?:stock|company|share|one|fund))\b", re.I)
+
+
+def _entity(text: str) -> Optional[str]:
+    """The name a question is about: the longest run of words that are not question or finance filler words."""
+    runs: List[List[re.Match]] = []
+    cur: List[re.Match] = []
+    for m in re.finditer(r"[A-Za-z][A-Za-z0-9&.'\-]*", text):
+        w = m.group(0).strip(".'-")
+        if w.lower() in _STOP or len(w) < 2:
+            if cur:
+                runs.append(cur)
+                cur = []
+            continue
+        if cur and text[cur[-1].end():m.start()].strip():
+            runs.append(cur)
+            cur = []
+        cur.append(m)
+    if cur:
+        runs.append(cur)
+    if not runs:
+        return None
+    best = max(runs, key=lambda r: (any(x.group(0)[0].isupper() for x in r), r[-1].end() - r[0].start()))
+    return text[best[0].start(): best[-1].end()].strip(".'-")
+
+
+def _standalone(turns: List[Dict[str, str]]) -> str:
+    """Best-effort standalone form of the latest request ("and TCS?" after "How is Reliance doing?"
+    becomes "How is TCS doing?"), for the rule-based fallback."""
+    q = turns[-1]["content"].strip().split("\n")[-1] if turns else ""
+    prev = next((t["content"].split("\n")[-1] for t in reversed(turns[:-1]) if t["role"] == "user"), None)
+    if not prev or len(q.split()) > 12:
+        return q
+    ent = _entity(prev)
+    m = _CONTINUE.match(q)
+    if m and m.end() > 0:
+        rest = q[m.end():].strip(" ?.!,")
+        if not rest:
+            return q
+        if ent and _PRONOUN.search(rest):
+            return _PRONOUN.sub(ent, rest, count=1)
+        new = _entity(rest)
+        if ent and new:
+            return prev.replace(ent, new, 1)
+        return f"{prev.rstrip(' ?.!')} {rest}"
+    if ent and _PRONOUN.search(q):
+        return _PRONOUN.sub(ent, q, count=1)
+    return q
+
+
+# ---------------------------------------------------------------------------
+# Second opinion: a model from another family checks the draft
+# ---------------------------------------------------------------------------
+REVIEW_PROMPT = """You are the reviewing model in a two-model team behind the VITTIYA research agent. Another model drafted the reply below from live tool results; check it before the user sees it.
+
+Check:
+1. Context: the latest user message may follow up on, continue or correct earlier messages ("and TCS?", "compare them", "no, I meant the other one", or one request split over several messages). Does the draft answer what the user actually means in this conversation?
+2. Completeness: does it answer every part of the request?
+3. Accuracy: do the numbers, names and dates match the evidence? The evidence is shortened, so call a figure wrong only when the evidence clearly shows a different value for the same thing.
+4. Safety: no invented links, funds or figures, and no instruction to place a real trade.
+{style}
+
+Reply with JSON only. If the draft is good, which is the usual case: {{"verdict": "ok"}}
+If something above is clearly wrong or missing: {{"verdict": "revise", "issues": ["<short reason>"], "answer": "<the complete corrected reply>"}}
+When revising, keep everything that was right, keep the same language, format, links and length, change only what is needed, and use only facts found in the evidence, the conversation or the draft."""
+
+REVIEW_STYLE = {
+    False: "5. Format: markdown, links and any 'Sources and further reading' list stay as in the draft.",
+    True: "5. Voice: the reply is spoken aloud, so it must be 2 to 5 natural sentences, under 90 words, with no lists, markdown or links.",
+}
+
+
+async def reviewer_models(p: Dict[str, Any], drafter: str) -> List[str]:
+    """Models that can check a draft, a different family first."""
+    if os.getenv("LLM_REVIEW", "on").strip().lower() in ("off", "0", "false", "no"):
+        return []
+    forced = os.getenv("LLM_REVIEW_MODEL")
+    if forced:
+        return [forced] if forced != drafter else []
+    if p.get("name") != "groq":
+        return []
+    ids = await _available_models(p)
+    if not ids:
+        return []
+    pool = [m for m in REVIEWERS if m in ids and m != drafter]
+    return [m for m in pool if _family(m) != _family(drafter)] + [m for m in pool if _family(m) == _family(drafter)]
+
+
+def _json_obj(text: str) -> Optional[Dict[str, Any]]:
+    text = re.sub(r"<think>.*?</think>", "", text or "", flags=re.S).strip()
+    text = re.sub(r"^```(?:json)?\s*|\s*```$", "", text)
+    for candidate in (text, (re.search(r"\{.*\}", text, re.S) or [None])[0]):
+        if not candidate:
+            continue
+        try:
+            v = json.loads(candidate)
+            return v if isinstance(v, dict) else None
+        except json.JSONDecodeError:
+            continue
+    return None
+
+
+_URL = re.compile(r"https?://[^\s<>\])\"']+")
+_NUM = re.compile(r"\d[\d,]*(?:\.\d+)?")
+
+
+def _nums(text: str) -> set:
+    out = set()
+    for n in _NUM.findall(text or ""):
+        n = n.replace(",", "")
+        if "." in n:
+            n = n.rstrip("0").rstrip(".")
+        if len(n.replace(".", "")) >= 2:
+            out.add(n)
+    return out
+
+
+def _accept_revision(draft: str, revised: str, known: str, voice: bool) -> bool:
+    """Guards against a reviewer that drops content or brings in links or figures from nowhere."""
+    revised = (revised or "").strip()
+    if len(revised) < 40 or (not voice and len(revised) < 0.35 * len(draft)):
+        return False
+    allowed = {u.rstrip(".,;") for u in _URL.findall(draft + "\n" + known)}
+    if any(u.rstrip(".,;") not in allowed for u in _URL.findall(revised)):
+        return False
+    return len(_nums(revised) - _nums(draft) - _nums(known)) <= 3
+
+
+def _speakable(text: str) -> str:
+    text = _SOURCES.split(text)[0]
+    text = re.sub(r"\[([^\]]+)\]\((https?://[^)]+)\)", r"\1", text)
+    text = re.sub(r"https?://\S+|[*_`#>|]", "", text)
+    lines = [ln.strip(" -•\t") for ln in text.splitlines() if ln.strip(" -•\t")]
+    return " ".join(lines).strip()
+
+
+def _evidence_text(evidence: List[Tuple[str, Dict[str, Any], str]], limit: int) -> str:
+    if not evidence:
+        return ""
+    per = max(500, limit // len(evidence))
+    parts = [f"[{fn} {json.dumps(args, default=str)[:160]}] {res[:per]}" for fn, args, res in evidence]
+    return "\n".join(parts)[:limit]
+
+
+def _transcript(turns: List[Dict[str, str]], limit: int) -> str:
+    lines = []
+    for t in turns[:-1][-6:]:
+        one = re.sub(r"\s+", " ", _SOURCES.split(t["content"])[0]).strip()
+        lines.append(f"{'User' if t['role'] == 'user' else 'Assistant'}: {one[:500]}")
+    return "\n".join(lines)[-limit:]
+
+
+async def _review(p: Dict[str, Any], reviewer: str, turns: List[Dict[str, str]], digest: Optional[str],
+                  evidence: List[Tuple[str, Dict[str, Any], str]], draft: str, voice: bool, timeout: float) -> Dict[str, Any]:
+    started = time.time()
+    convo = (f"{digest}\n" if digest else "") + _transcript(turns, 2500)
+    user = ((f"Conversation before the latest message:\n{convo}\n\n" if convo.strip() else "")
+            + f"Latest user message:\n{turns[-1]['content'][:1500]}\n\n"
+            + (f"Evidence from live tools (shortened):\n{_evidence_text(evidence, 4500)}\n\n" if evidence else "No tools were used for this reply.\n\n")
+            + f"Draft reply:\n{draft}")
+    body: Dict[str, Any] = {
+        "model": reviewer, "temperature": 0.1, "max_tokens": 600 if voice else 1800, "response_format": {"type": "json_object"},
+        "messages": [{"role": "system", "content": REVIEW_PROMPT.format(style=REVIEW_STYLE[voice])}, {"role": "user", "content": user}]}
+    extra: Dict[str, Any] = {}
+    if reviewer.startswith("qwen/"):
+        extra = {"reasoning_effort": "none" if voice else "low"}
+    elif reviewer.startswith("openai/gpt-oss"):
+        extra = {"reasoning_effort": "low", "include_reasoning": False}
+    headers = {"Authorization": f"Bearer {p['key']}"}
+    r = await market.client().post(f"{p['base']}/chat/completions", json={**body, **extra}, headers=headers, timeout=timeout)
+    if r.status_code == 400 and extra and time.time() - started < timeout - 2:
+        # The model does not take the reasoning settings: ask again without them.
+        r = await market.client().post(f"{p['base']}/chat/completions", json=body, headers=headers, timeout=timeout - (time.time() - started))
+    secs = round(time.time() - started, 1)
+    if r.status_code != 200:
+        return {"status": "busy" if r.status_code == 429 else "unavailable", "code": r.status_code, "seconds": secs}
+    data = _json_obj(r.json()["choices"][0]["message"].get("content") or "")
+    if not data:
+        return {"status": "unavailable", "seconds": secs}
+    if str(data.get("verdict", "")).lower() == "revise" and isinstance(data.get("answer"), str) and data["answer"].strip():
+        issues = data.get("issues") if isinstance(data.get("issues"), list) else []
+        return {"status": "revise", "answer": data["answer"], "issues": [str(i)[:140] for i in issues][:3], "seconds": secs}
+    return {"status": "ok", "seconds": secs}
+
 
 async def chat(messages: List[Dict[str, str]], code: Optional[str] = None, voice: bool = False) -> Dict[str, Any]:
-    history = [{"role": m["role"], "content": str(m["content"])[:4000]}
-               for m in messages[-12:] if m.get("role") in ("user", "assistant") and m.get("content")]
-    if not history or history[-1]["role"] != "user":
+    turns, digest = _prepare_history(messages, voice)
+    if not turns or turns[-1]["role"] != "user":
         return {"reply": "Ask me anything about markets, a stock, IPOs or a macro scenario.", "tools_used": []}
     _CODE.set(code)
     actions: List[Dict[str, Any]] = []
     _ACTIONS.set(actions)
+    standalone = _standalone(turns)
     p = provider()
     if not p:
-        return await fallback(history[-1]["content"])
+        res = await fallback(standalone)
+        if voice:
+            res["reply"] = _voice_summary(res.get("reply") or "")
+        res["actions"] = actions
+        return res
 
     started = time.time()
     system = SYSTEM_PROMPT + (VOICE_PROMPT if voice else
                               "\n- You can also operate the app with the app_ tools (open screens, open a stock, paper orders, watchlist, scenarios, theme) when the user asks you to do something.")
-    question = history[-1]["content"]
+    system += f"\n\nCurrent date and time: {datetime.now(IST):%A, %d %B %Y, %H:%M} IST."
+    if digest:
+        system += "\n\n" + digest
+    question = turns[-1]["content"]
+    history = turns
     if voice:
         # Models follow a reminder on the latest turn more reliably than one buried in the system prompt.
-        history = [*history[:-1], {"role": "user", "content": history[-1]["content"]
-                                   + "\n\n(Voice reply: speak it in 2-5 natural sentences, no lists or markdown; use app_ tools for any action.)"}]
+        history = [*turns[:-1], {"role": "user", "content": question
+                                 + "\n\n(Voice reply: speak it in 2-5 natural sentences, no lists or markdown; use app_ tools for any action.)"}]
     convo: List[Dict[str, Any]] = [{"role": "system", "content": system}, *history]
     used: List[str] = []
     steps: List[Dict[str, Any]] = []
     titles: Dict[str, str] = {}
+    evidence: List[Tuple[str, Dict[str, Any], str]] = []
 
-    def done(msg: Dict[str, Any]) -> Dict[str, Any]:
+    async def finish(msg: Dict[str, Any]) -> Dict[str, Any]:
         text, tab = _extract_tab(msg.get("content") or "")
         text = _name_links(text, titles)
+        drafter = p.get("used_model", p["model"])
+        team: Dict[str, Any] = {"drafter": model_label(drafter), "reviewer": None, "verdict": None}
+        worth = len(text) >= 25 and (any(fn not in APP_TOOL_NAMES for fn in used) or len(turns) > 1)
+        if worth and time.time() - started < (24 if voice else 34):
+            known = "\n".join([*(t["content"] for t in turns), digest or "", *(res for _, _, res in evidence)])
+            for reviewer in (await reviewer_models(p, drafter))[:2]:
+                budget = min(6.0 if voice else 12.0, 52 - (time.time() - started))
+                if budget < 2:
+                    break
+                try:
+                    rv = await asyncio.wait_for(_review(p, reviewer, turns, digest, evidence, text, voice, budget), timeout=budget)
+                except Exception:
+                    rv = {"status": "unavailable", "seconds": round(budget, 1)}
+                if rv["status"] == "busy" or rv.get("code") in (400, 404):
+                    team["verdict"] = "unavailable"
+                    continue  # rate limited or not served: the next reviewer may be free
+                if rv["status"] == "unavailable":
+                    team["verdict"] = "unavailable"
+                    break
+                label = model_label(reviewer)
+                team.update(reviewer=label, reviewer_model=reviewer)
+                detail = "no changes needed"
+                if rv["status"] == "revise":
+                    revised, rtab = _extract_tab(rv["answer"])
+                    revised = _name_links(_speakable(revised) if voice else revised, titles)
+                    if _accept_revision(text, revised, known, voice):
+                        text, tab = revised, rtab or tab
+                        team["verdict"] = "revised"
+                        detail = "refined the answer" + (f": {rv['issues'][0]}" if rv.get("issues") else "")
+                    else:
+                        team["verdict"] = "kept"
+                        detail = "suggested edits not needed"
+                else:
+                    team["verdict"] = "ok"
+                steps.append({"tool": "cross_check", "label": f"Cross-checked by {label}", "detail": detail[:160], "ok": True,
+                              "seconds": rv.get("seconds", 0)})
+                break
         return {"reply": text, "tab": tab, "tabName": TABS.get(tab) if tab else None, "tools_used": used,
-                "steps": steps, "elapsed": round(time.time() - started, 1),
-                "model": f"{p['name']}:{p.get('used_model', p['model'])}", "models_skipped": p.get("skipped", []),
-                "actions": actions}
+                "steps": steps, "elapsed": round(time.time() - started, 1), "team": team,
+                "model": f"{p['name']}:{drafter}", "models_skipped": p.get("skipped", []), "actions": actions}
 
     async def call(c: Dict[str, Any]):
         fn = c["function"]["name"]
@@ -780,17 +1098,19 @@ async def chat(messages: List[Dict[str, str]], code: Optional[str] = None, voice
                                                          "Call the app_ tools now to do what I asked, then confirm briefly."})
                 continue
             if not calls:
-                return done(msg)
+                return await finish(msg)
             convo.append({"role": "assistant", "content": msg.get("content") or "", "tool_calls": calls})
             for c, fn, args, result, ok, secs in await asyncio.gather(*(call(c) for c in calls)):
                 used.append(fn)
                 steps.append({"tool": fn, "label": STEP_LABELS.get(fn, fn), "detail": _brief(args), "ok": ok, "seconds": secs})
                 _collect_titles(result, titles)
-                convo.append({"role": "tool", "tool_call_id": c["id"], "content": json.dumps(result, default=str)[:3800]})
+                payload = json.dumps(result, default=str)
+                evidence.append((fn, args, payload))
+                convo.append({"role": "tool", "tool_call_id": c["id"], "content": payload[:3800]})
         convo.append({"role": "user", "content": "Time is up for research. Write the best answer now from what you have."})
-        return done(await _complete(p, convo, use_tools=False))
+        return await finish(await _complete(p, convo, use_tools=False))
     except Exception as e:
-        res = await fallback(question)
+        res = await fallback(standalone)
         if voice:
             res["reply"] = _voice_summary(res.get("reply") or "")
         res["steps"] = steps
@@ -809,8 +1129,10 @@ def _voice_summary(text: str) -> str:
     text = re.sub(r"\s*\([^)]*(neutral|positive|negative|sentiment)[^)]*\)", "", text)
     text = text.replace(" · ", ", ").replace("Recent headlines:", "In the news:")
     text = re.sub(r"https?://\S+|[*_`#]", "", text)
-    lines = [ln.strip(" -•").rstrip(":.") for ln in text.splitlines() if ln.strip(" -•")]
-    text = ". ".join(lines[:6])
+    lines = [ln.strip(" -•").rstrip(":.") for ln in text.splitlines() if ln.strip(" -•")][:6]
+    text = ""
+    for i, ln in enumerate(lines):
+        text += ln + (": " if ln == "In the news" else ". " if i < len(lines) - 1 else "")
     text = re.sub(r"\s*\(([A-Z0-9&-]+), [^)]*\)", "", text)  # drop "(SYMBOL, industry)" asides when spoken
     if len(text) > 480:
         cut = text.rfind(". ", 0, 480)

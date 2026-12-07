@@ -19,10 +19,16 @@ export class ApiError extends Error {
 async function request<T>(path: string, init?: RequestInit, timeoutMs = 20000): Promise<T> {
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), timeoutMs);
+  // A caller's signal (for example the voice assistant cancelling a question) and the timeout both end the request.
+  const outer = init?.signal;
+  if (outer) {
+    if (outer.aborted) ctrl.abort();
+    else outer.addEventListener('abort', () => ctrl.abort(), { once: true });
+  }
   try {
     const res = await fetch(`${BASE}${path}`, {
       ...init,
-      signal: init?.signal ?? ctrl.signal,
+      signal: ctrl.signal,
       headers: { 'Content-Type': 'application/json', ...(init?.headers ?? {}) }
     });
     if (!res.ok) {
@@ -38,7 +44,7 @@ async function request<T>(path: string, init?: RequestInit, timeoutMs = 20000): 
     return (await res.json()) as T;
   } catch (e) {
     if (e instanceof ApiError) throw e;
-    if ((e as Error).name === 'AbortError') throw new ApiError(0, 'Request timed out');
+    if ((e as Error).name === 'AbortError') throw new ApiError(0, outer?.aborted ? 'Cancelled' : 'Request timed out');
     throw new ApiError(0, 'Cannot reach the VITTIYA API');
   } finally {
     clearTimeout(timer);
@@ -48,8 +54,8 @@ async function request<T>(path: string, init?: RequestInit, timeoutMs = 20000): 
 const get = <T>(path: string) => request<T>(path);
 const put = <T>(path: string, body: unknown) => request<T>(path, { method: 'PUT', body: JSON.stringify(body) });
 const del = <T>(path: string) => request<T>(path, { method: 'DELETE' });
-const post = <T>(path: string, body: unknown, timeoutMs?: number) =>
-  request<T>(path, { method: 'POST', body: JSON.stringify(body) }, timeoutMs);
+const post = <T>(path: string, body: unknown, timeoutMs?: number, signal?: AbortSignal) =>
+  request<T>(path, { method: 'POST', body: JSON.stringify(body), signal }, timeoutMs);
 
 /* ------------------------------------------------------------------ types */
 
@@ -408,6 +414,14 @@ export interface ChatReply {
   model?: string;
   notice?: string;
   actions?: AppAction[];
+  team?: AgentTeam;
+}
+
+/** The two models behind an answer: one drafts it, a model from another family checks it. */
+export interface AgentTeam {
+  drafter?: string | null;
+  reviewer?: string | null;
+  verdict?: 'ok' | 'revised' | 'kept' | 'unavailable' | null;
 }
 
 /** Something the agent asked the app to do on the user's screen. */
@@ -472,7 +486,7 @@ export interface StockUniverse {
 /* ------------------------------------------------------------- endpoints */
 
 export const api = {
-  health: () => get<{ status: string; llm: string | null; ipo_feed: string; state_store: string }>('/api/health'),
+  health: () => get<{ status: string; llm: string | null; reviewer?: string | null; ipo_feed: string; state_store: string }>('/api/health'),
   tickerStrip: () =>
     get<{ items: TickerStripItem[]; venues: Record<string, boolean>; stale: boolean; as_of: number }>('/api/ticker-strip'),
   quotes: (symbols: string[]) =>
@@ -519,8 +533,8 @@ export const api = {
     post<{ ok: boolean; at: number }>(`/api/history/${encodeURIComponent(code)}`, item),
   clearHistory: (code: string) => del<{ ok: boolean }>(`/api/history/${encodeURIComponent(code)}`),
   paperReview: (paper: unknown) => post<PaperReview>('/api/paper/review', { paper }, 30000),
-  chat: (messages: { role: 'user' | 'assistant'; content: string }[], code?: string, voice = false) =>
-    post<ChatReply>('/api/chat', { messages, code, voice }, 65000),
+  chat: (messages: { role: 'user' | 'assistant'; content: string }[], code?: string, voice = false, signal?: AbortSignal) =>
+    post<ChatReply>('/api/chat', { messages, code, voice }, 65000, signal),
   /** Speech to text (server-side Whisper). */
   transcribe: async (audio: Blob, lang?: string): Promise<string> => {
     const res = await fetch(`${BASE}/api/voice/transcribe${lang ? `?lang=${lang}` : ''}`, {

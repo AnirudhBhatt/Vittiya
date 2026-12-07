@@ -1,21 +1,23 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { CheckCircle2, Keyboard, Mic, MicOff, Send, Sparkles, X, XCircle } from 'lucide-react';
-import { api, type AgentStep } from '../../services/api';
+import { CheckCircle2, Keyboard, Mic, MicOff, RotateCcw, Send, Sparkles, X, XCircle } from 'lucide-react';
+import { api, type AgentStep, type ChatReply } from '../../services/api';
 import { getSyncCode, logHistory } from '../../lib/sync';
 import { runActions, type AppHandlers } from '../../lib/appActions';
 import { canListen, listen } from '../../lib/speech';
 import { LiveMic, NATURAL_VOICES, Speaker, canRecord, unlockAudio } from '../../lib/voice';
+import { WELCOME, contextSize, newId, readChat, toApiHistory, writeChat } from '../../lib/conversation';
 
 const IS_MAC = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
 const SHORTCUT = IS_MAC ? '⌥V' : 'Alt+V';
 
-type Phase = 'idle' | 'listening' | 'transcribing' | 'thinking' | 'speaking' | 'paused';
+type Phase = 'idle' | 'listening' | 'continuing' | 'transcribing' | 'thinking' | 'speaking' | 'paused';
 
 const PHASE_TEXT: Record<Phase, string> = {
   idle: 'Starting…',
   listening: 'Listening',
+  continuing: 'Go on, I’m listening…',
   transcribing: 'Got it…',
-  thinking: 'Working on it',
+  thinking: 'Working on it · keep talking to add more',
   speaking: 'Speaking · tap the orb to interrupt',
   paused: 'Paused · tap the orb to talk'
 };
@@ -45,6 +47,19 @@ const caption = (t: string) =>
     .trim();
 
 const BYE = /^(stop|bye|goodbye|good bye|that'?s all|exit|close|band karo|bas)\b[.!]?$/i;
+/** What speech recognition tends to return for silence or background noise. */
+const JUNK = /^(thank you|thanks for watching|thank you for watching|you|\.+|please subscribe.*|subtitles by.*)[.!]?$/i;
+const clean = (t: string) => (JUNK.test(t.trim()) ? '' : t.trim());
+/** True when a transcript stops mid-sentence ("What is the price of…", "Compare Infosys and"), so we wait for the rest. */
+const TRAILING_WORD = /\b(and|or|but|so|of|the|a|an|to|with|for|like|about|from|in|on|at|my|your|also|because|then|versus|vs|um+|uh+|er+|hmm+)$/i;
+function looksUnfinished(raw: string): boolean {
+  const t = raw.trim();
+  if (!t || t.endsWith('?')) return false;
+  if (/(,|…|\.\.\.|-)$/.test(t)) return true;
+  return TRAILING_WORD.test(t.replace(/[.!]+$/, '').trim());
+}
+
+type Reply = { r?: ChatReply; e?: unknown };
 
 export const VoiceAssistant: React.FC<{ handlers: AppHandlers }> = ({ handlers }) => {
   const [open, setOpen] = useState(false);
@@ -60,12 +75,12 @@ export const VoiceAssistant: React.FC<{ handlers: AppHandlers }> = ({ handlers }
   const [voice, setVoice] = useState(() => localStorage.getItem('vittiya_voice_name') || 'hannah');
   const [lang, setLang] = useState(() => localStorage.getItem('vittiya_voice_lang') || 'en-IN');
   const [engine, setEngine] = useState<'natural' | 'device'>('natural');
+  const [remembered, setRemembered] = useState(0);
 
   const mic = useRef<LiveMic | null>(null);
   const speaker = useRef(new Speaker());
   const session = useRef(0);
   const abort = useRef<AbortController | null>(null);
-  const history = useRef<{ role: 'user' | 'assistant'; content: string }[]>([]);
   const useBrowserStt = useRef(!canRecord());
   const listenRef = useRef<(id: number, quiet?: number) => Promise<void>>(async () => undefined);
 
@@ -88,9 +103,23 @@ export const VoiceAssistant: React.FC<{ handlers: AppHandlers }> = ({ handlers }
     setPhase('idle');
   }, [stopAll]);
 
-  /** One request: think, act on screen, answer aloud, then listen again. */
+  /** Forget the conversation (here and in the chat screen) and start over. */
+  const startFresh = () => {
+    writeChat([{ ...WELCOME, time: Date.now() }]);
+    setRemembered(0);
+    setHeard('');
+    setAnswer('');
+    setSteps([]);
+    setDone([]);
+  };
+
+  /**
+   * One request: think, act on screen, answer aloud, then listen again. While it
+   * works the microphone stays open, so if the user carries on talking their
+   * words join this question and it is asked again as one.
+   */
   const respond = useCallback(
-    async (text: string, id: number) => {
+    async (text: string, id: number, merge = false): Promise<void> => {
       const q = text.trim();
       if (!q || id !== session.current) return;
       if (BYE.test(q)) return close();
@@ -100,20 +129,83 @@ export const VoiceAssistant: React.FC<{ handlers: AppHandlers }> = ({ handlers }
       setDone([]);
       setError('');
       setPhase('thinking');
-      history.current = [...history.current, { role: 'user' as const, content: q }].slice(-10);
-      let reply = '';
-      try {
-        const r = await api.chat(history.current, getSyncCode(), true);
+
+      // The question joins the conversation shared with the chat screen.
+      let convo = readChat();
+      const last = convo[convo.length - 1];
+      if (merge && last?.role === 'user' && last.voice) convo = [...convo.slice(0, -1), { ...last, content: q, time: Date.now() }];
+      else convo = [...convo, { id: newId('u'), role: 'user' as const, content: q, time: Date.now(), voice: true }];
+      writeChat(convo);
+      setRemembered(contextSize(convo));
+
+      const turn = new AbortController();
+      const chatCtrl = new AbortController();
+      const listenCtrl = new AbortController();
+      turn.signal.addEventListener('abort', () => { chatCtrl.abort(); listenCtrl.abort(); });
+      abort.current = turn;
+
+      const replyP: Promise<Reply> = api.chat(toApiHistory(convo), getSyncCode(), true, chatCtrl.signal).then((r) => ({ r }), (e: unknown) => ({ e }));
+      let talking = false;
+      const moreP: Promise<Blob | null> =
+        mic.current && !useBrowserStt.current
+          ? mic.current
+              .capture({
+                signal: listenCtrl.signal,
+                noSpeechMs: 120000,
+                maxMs: 60000,
+                onSpeech: () => { talking = true; setPhase('continuing'); },
+                onLevel: (v) => { if (talking) setLevel(v); }
+              })
+              .catch(() => null)
+          : new Promise<Blob | null>(() => undefined);
+
+      const first = await Promise.race([replyP.then((x) => ({ kind: 'reply' as const, x })), moreP.then((blob) => ({ kind: 'more' as const, blob }))]);
+      if (id !== session.current) return;
+      let res: Reply | null = first.kind === 'reply' ? first.x : null;
+      let blob: Blob | null = first.kind === 'more' ? first.blob : null;
+      if (first.kind === 'reply') {
+        // The answer is ready; if the user is mid-sentence, hear them out before deciding.
+        if (talking) blob = await moreP;
+        else listenCtrl.abort();
+      }
+      if (id !== session.current) return;
+      if (blob) {
+        setPhase('transcribing');
+        let extra = '';
+        try {
+          extra = clean(await api.transcribe(blob, lang.slice(0, 2)));
+        } catch {
+          extra = '';
+        }
         if (id !== session.current) return;
+        if (extra) {
+          chatCtrl.abort();
+          return respond(`${q} ${extra}`, id, true);
+        }
+        setPhase('thinking');
+      }
+      if (!res) res = await replyP;
+      if (id !== session.current) return;
+
+      let reply = '';
+      if (res.r) {
+        const r = res.r;
         setSteps(r.steps ?? []);
         const results = await runActions(r.actions, handlers);
         setDone(results);
         reply = r.reply.split(/\n\s*Sources and further reading:/i)[0].trim();
         const failed = results.filter((x) => !x.ok).map((x) => x.text);
         if (failed.length) reply = `${reply} ${failed.join(' ')}`.trim();
-        history.current = [...history.current, { role: 'assistant' as const, content: reply }].slice(-10);
+        writeChat([
+          ...readChat(),
+          {
+            id: newId('a'), role: 'assistant', content: reply, time: Date.now(), voice: true, tab: r.tab, tabName: r.tabName,
+            symbol: r.symbol, tools: r.tools_used, steps: r.steps, elapsed: r.elapsed, notice: r.notice, team: r.team
+          }
+        ]);
         logHistory('question', q, { voice: true, tools: r.tools_used });
-      } catch (e) {
+      } else {
+        const e = res.e;
         reply = e instanceof Error ? `Sorry, I couldn't do that: ${e.message}.` : 'Sorry, something went wrong.';
       }
       if (id !== session.current) return;
@@ -123,7 +215,18 @@ export const VoiceAssistant: React.FC<{ handlers: AppHandlers }> = ({ handlers }
       setEngine(speaker.current.engine);
       if (id === session.current) void listenRef.current(id);
     },
-    [handlers, close]
+    [handlers, close, lang]
+  );
+
+  /** Browser speech recognition for one utterance. */
+  const browserListen = useCallback(
+    (signal: AbortSignal) =>
+      new Promise<string>((resolve) => {
+        let finalText = '';
+        const stop = listen({ lang, onInterim: setHeard, onFinal: (t) => (finalText = t), onError: (m) => setError(m), onEnd: () => resolve(finalText) });
+        signal.addEventListener('abort', stop);
+      }),
+    [lang]
   );
 
   const listenTurn = useCallback(
@@ -136,16 +239,17 @@ export const VoiceAssistant: React.FC<{ handlers: AppHandlers }> = ({ handlers }
           setTyping(true);
           return setPhase('paused');
         }
-        let finalText = '';
         abort.current = new AbortController();
-        const signal = abort.current.signal;
-        await new Promise<void>((resolve) => {
-          const stop = listen({ lang, onInterim: setHeard, onFinal: (t) => (finalText = t), onError: (m) => setError(m), onEnd: resolve });
-          signal.addEventListener('abort', stop);
-        });
+        let text = await browserListen(abort.current.signal);
         if (id !== session.current) return;
-        if (!finalText) return quietTurns >= 1 ? setPhase('paused') : listenTurn(id, quietTurns + 1);
-        return respond(finalText, id);
+        if (!text) return quietTurns >= 1 ? setPhase('paused') : listenTurn(id, quietTurns + 1);
+        if (looksUnfinished(text)) {
+          setPhase('continuing');
+          const more = await browserListen(abort.current.signal);
+          if (id !== session.current) return;
+          if (more) text = `${text} ${more}`;
+        }
+        return respond(text, id);
       }
       try {
         if (!mic.current) {
@@ -165,7 +269,7 @@ export const VoiceAssistant: React.FC<{ handlers: AppHandlers }> = ({ handlers }
       setPhase('transcribing');
       let text = '';
       try {
-        text = await api.transcribe(blob, lang.slice(0, 2));
+        text = clean(await api.transcribe(blob, lang.slice(0, 2)));
       } catch {
         // Server speech recognition unavailable: use the browser's own for this session.
         if (canListen()) {
@@ -178,11 +282,24 @@ export const VoiceAssistant: React.FC<{ handlers: AppHandlers }> = ({ handlers }
         return setPhase('paused');
       }
       if (id !== session.current) return;
-      // Whisper sometimes returns these for silence or noise.
-      if (!text || /^(thank you|thanks for watching|you)[.!]?$/i.test(text)) return listenTurn(id, quietTurns + 1);
+      if (!text) return listenTurn(id, quietTurns + 1);
+      // Stopped mid-sentence: wait a little for the rest before answering.
+      for (let i = 0; i < 2 && looksUnfinished(text) && mic.current; i++) {
+        setHeard(`${text} …`);
+        setPhase('continuing');
+        abort.current = new AbortController();
+        const more = await mic.current.capture({ onLevel: setLevel, signal: abort.current.signal, noSpeechMs: 3500 }).catch(() => null);
+        if (id !== session.current) return;
+        if (!more) break;
+        setPhase('transcribing');
+        const extra = clean(await api.transcribe(more, lang.slice(0, 2)).catch(() => ''));
+        if (id !== session.current) return;
+        if (!extra) break;
+        text = `${text} ${extra}`;
+      }
       return respond(text, id);
     },
-    [lang, respond]
+    [lang, respond, browserListen]
   );
   useEffect(() => { listenRef.current = listenTurn; }, [listenTurn]);
 
@@ -196,6 +313,7 @@ export const VoiceAssistant: React.FC<{ handlers: AppHandlers }> = ({ handlers }
     setSteps([]);
     setDone([]);
     setError('');
+    setRemembered(contextSize(readChat()));
     void listenTurn(id);
   }, [listenTurn, stopAll]);
 
@@ -203,7 +321,7 @@ export const VoiceAssistant: React.FC<{ handlers: AppHandlers }> = ({ handlers }
   const tapOrb = () => {
     unlockAudio();
     if (phase === 'speaking') return speaker.current.stop();
-    if (phase === 'listening') return mic.current?.finish();
+    if (phase === 'listening' || phase === 'continuing') return mic.current?.finish();
     if (phase === 'paused' || phase === 'idle') void listenTurn(++session.current);
   };
 
@@ -229,6 +347,7 @@ export const VoiceAssistant: React.FC<{ handlers: AppHandlers }> = ({ handlers }
     if (new URLSearchParams(window.location.search).get('voice') === '1') {
       setOpen(true);
       setPhase('paused');
+      setRemembered(contextSize(readChat()));
     }
   }, []);
 
@@ -262,9 +381,18 @@ export const VoiceAssistant: React.FC<{ handlers: AppHandlers }> = ({ handlers }
       {open && (
         <div className="fixed inset-0 z-[60] voice-backdrop flex flex-col fade-up" role="dialog" aria-label="VITTIYA voice assistant">
           <div className="flex items-center justify-between px-4 sm:px-8 pt-4 gap-2 flex-wrap">
-            <div className="flex items-center gap-2 text-sm font-semibold">
+            <div className="flex items-center gap-2 text-sm font-semibold flex-wrap">
               <Sparkles className="w-4 h-4 text-brand" /> VITTIYA Live
               <span className="chip text-[10px]">{engine === 'natural' && voice !== 'device' && lang.startsWith('en') ? 'Natural voice' : 'Device voice'}</span>
+              {remembered > 0 && (
+                <button
+                  className="chip text-[10px] hover:bg-[var(--brand-soft)] flex items-center gap-1"
+                  onClick={startFresh}
+                  title="Your voice and chat questions are one conversation, so follow-ups work. Click to start a new one."
+                >
+                  Remembers {remembered} earlier {remembered === 1 ? 'question' : 'questions'} <RotateCcw className="w-3 h-3" />
+                </button>
+              )}
             </div>
             <div className="flex items-center gap-2">
               <select className="input text-xs py-1.5" value={voice} onChange={(e) => setVoice(e.target.value)} aria-label="Voice">
@@ -280,7 +408,7 @@ export const VoiceAssistant: React.FC<{ handlers: AppHandlers }> = ({ handlers }
             <button onClick={tapOrb} className="relative w-40 h-40 sm:w-48 sm:h-48 rounded-full focus:outline-none shrink-0" aria-label={PHASE_TEXT[phase]}>
               <span className={orbClass} style={{ transform: `scale(${scale.toFixed(3)})` }} />
               <span className="absolute inset-0 flex items-center justify-center">
-                {phase === 'paused' ? <MicOff className="w-8 h-8 text-white/80" /> : phase === 'listening' ? <Mic className="w-8 h-8 text-white/90" /> : null}
+                {phase === 'paused' ? <MicOff className="w-8 h-8 text-white/80" /> : phase === 'listening' || phase === 'continuing' ? <Mic className="w-8 h-8 text-white/90" /> : null}
               </span>
             </button>
             <div className="text-sm text-[var(--text-secondary)] h-5" aria-live="polite">{PHASE_TEXT[phase]}</div>
@@ -333,7 +461,9 @@ export const VoiceAssistant: React.FC<{ handlers: AppHandlers }> = ({ handlers }
                 <X className="w-5 h-5" />
               </button>
             </div>
-            <p className="text-[10px] text-[var(--text-muted)] text-center">Hands-free: speak, pause, and VITTIYA answers and acts. Say “bye” to end. Paper trades use virtual money only.</p>
+            <p className="text-[10px] text-[var(--text-muted)] text-center">
+              Hands-free: speak naturally, even in parts, and VITTIYA answers and acts. Follow-ups like “and TCS?” work. Say “bye” to end. Paper trades use virtual money only.
+            </p>
           </div>
         </div>
       )}
