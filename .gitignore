@@ -40,8 +40,6 @@ backend/.venv/
 synopsis_dump.txt
 AGENT_HANDOFF_HISTORY_README.md
 AUDIT_AND_IMPROVEMENTS_README.md
-API_README.md
-ALGORITHMS_README.md
 chrome-data/
 .ruff_cache/
 backend/.data/

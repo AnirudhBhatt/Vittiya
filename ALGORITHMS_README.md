@@ -1,0 +1,153 @@
+# VITTIYA Algorithms and Formulas
+
+This document explains the methods behind each part of VITTIYA, with the formulas as they are implemented. File references point to the code.
+
+---
+
+## 1. Causal shock propagation (`backend/causal.py`)
+
+**Graph.** A weighted directed acyclic graph of 51 nodes and 79 edges. Nodes are macro drivers (Red Sea tension, US tariffs, Fed rate, RBI repo, monsoon, government capex, China demand, AI capex), market channels (Brent crude, natural gas, gold, freight, steel, rupee and others, several tied to a live Yahoo symbol) and listed sectors. Each edge `(source, target, elasticity, lag in days, reason)` states how strongly and in which direction a move in the source passes to the target.
+
+**Parsing a scenario.** Free text such as "crude spikes to $110" or "RBI cuts repo by 50 bps" is matched against trigger keywords for each driver.
+
+- Direction: count of rise words against fall words (up, spike, hike, surge versus cut, fall, ease, crash). A tie keeps the driver's default direction.
+- Magnitude: a percentage `p` gives `clamp(p / 10, 0.3, 2.0)`; basis points `b` give `clamp(b / 50, 0.4, 2.0)`; words such as war, crash, spike or blockade give 1.5; otherwise 1.0.
+
+**Propagation.** Nodes are visited in topological order (Kahn's algorithm, `O(V + E)`):
+
+```
+impact(child) += impact(parent) × elasticity(parent → child) × 0.85
+```
+
+The factor 0.85 damps each hop, so distant effects are weaker. Hops and cumulative lag are tracked per node.
+
+**Scores.** From the sector impacts `s_i`:
+
+```
+impact      = 100 × tanh( Σ |s_i| / 3 )
+risk        = 100 × tanh( Σ max(-s_i, 0) / 3 )
+opportunity = 100 × tanh( Σ max(s_i, 0) / 3 )
+confidence  = mean_i( 0.92 ^ hops_i ) ± 0.04 for each live price already moving with (or against) the shock
+```
+
+`tanh` keeps scores between -100 and 100 and flattens extreme sums. Stock impacts inherit their sector's impact.
+
+**News ripple effects.** For each headline the same parser runs on the text; reached nodes are grouped by hop count into 1st, 2nd and 3rd-order effects with an up or down arrow.
+
+**Portfolio stress test** (`backend/main.py`). Each holding gets a direct leg from its own sector and a market leg through its beta:
+
+```
+move % = sector impact × 8 + β × (mean impact across all sectors) × 4
+β      = cov(r_stock, r_nifty) / var(r_nifty)   (one year of daily returns)
+```
+
+One unit of sector impact is treated as roughly an 8% move; β defaults to 1 when there is not enough history.
+
+---
+
+## 2. News pipeline (`backend/news.py`)
+
+1. **Fetch** about a dozen RSS feeds in parallel (publisher feeds plus topic searches).
+2. **Normalise** titles, strip HTML, parse dates.
+3. **Deduplicate.** Drop an item when its URL hash was seen, or when its title tokens overlap an earlier title with Jaccard similarity `|A ∩ B| / |A ∪ B| ≥ 0.6`.
+4. **Sentiment** with a finance lexicon:
+
+   ```
+   raw   = (positive hits − negative hits) / (positive hits + negative hits + 1.5)
+   boost = 1 + 0.25 × intensifier words (record, plunge, surge, ...)
+   score = clamp(round(raw × 100 × boost), −100, 100)
+   ```
+
+   Labels: ≥ 45 bullish, ≥ 15 mildly bullish, ≤ −45 bearish, ≤ −15 mildly bearish, otherwise neutral. The 1.5 in the denominator stops a single word from producing an extreme score.
+5. **Category and scope** from keyword rules (Policy, Geopolitics, Supply Chain, IPO and others; Local (India), Global or Glocal).
+6. **Severity.** High when `|score| ≥ 50` or the causal engine reaches three or more sectors; medium when `|score| ≥ 20` or any sector is reached.
+
+---
+
+## 3. Market sessions (`backend/market.py`)
+
+Each venue has a timezone and session hours (NSE 09:15 to 15:30 Asia/Kolkata, NYSE 09:30 to 16:00 America/New_York, LSE, Xetra, TSE, HKEX). Futures follow CME Globex hours and FX trades from Sunday 17:00 to Friday 17:00 New York time. A quote is `OPEN` only inside the session and when its last trade is less than 45 minutes old, which catches exchange holidays without a holiday table.
+
+---
+
+## 4. Technical screens (`backend/screens.py`)
+
+For each of about 250 stocks (Nifty 50, Next 50, Midcap 150), one year of daily candles is fetched (16 in parallel); the current session's bar is included while the market is open.
+
+| Indicator | Formula |
+| :--- | :--- |
+| EMA | `EMA_t = x_t × k + EMA_{t−1} × (1 − k)`, `k = 2 / (n + 1)` |
+| RSI(14), Wilder | first average gain and loss over 14 days, then `avg = (avg × 13 + today) / 14`; `RSI = 100 − 100 / (1 + avg gain / avg loss)` |
+| MACD(12, 26, 9) | `MACD = EMA12 − EMA26`, `signal = EMA9(MACD)` |
+| SMA | arithmetic mean of the last 50 or 200 closes |
+| Volume ratio | today's volume / mean volume of the previous 20 sessions |
+
+| Screen | Rule |
+| :--- | :--- |
+| Resistance breakout | close > highest high of the previous 20 sessions |
+| Support breakdown | close < lowest low of the previous 20 sessions |
+| MACD above / below signal | the MACD − signal sign changed in the last 2 sessions and is now positive / negative |
+| RSI oversold / overbought | RSI < 30 / RSI > 70 |
+| 52-week high / low | today's high ≥ previous 52-week high / today's low ≤ previous 52-week low |
+| Volume shocker | volume ratio ≥ 2.5 |
+| Golden / death cross | SMA50 crossed above / below SMA200 in the last 10 sessions |
+
+The latest session is excluded from the reference highs, lows and averages so a stock cannot break out against itself. Results are cached for 15 minutes.
+
+---
+
+## 5. Stock heatmap (`backend/heatmap.py`, `src/lib/treemap.ts`)
+
+- **Sector strength** = traded-value weighted mean move: `Σ (w_i × change_i) / Σ w_i`, with `w_i` the stock's traded value in the latest session.
+- **Layout.** A squarified treemap (Bruls, Huizing and van Wijk): sectors are laid out first by total weight, then stocks inside each sector. Items are sorted by area and added to the current row while that improves the worst aspect ratio `max(side² × max / sum², sum² / (side² × min))`; otherwise the row is fixed and a new one starts along the shorter side. Tiles stay close to square, which keeps them readable.
+- **Colour.** A diverging scale: neutral grey at 0%, full green or red at ±3%, linearly mixed in between.
+
+---
+
+## 6. Paper trading review (`backend/paper.py`, `src/lib/paper.ts`)
+
+**Charges** on each order (equity delivery): STT 0.1% of value on both sides, exchange charge 0.00297%, SEBI fee 0.0001%, GST 18% on exchange and SEBI charges, stamp duty 0.015% on buys.
+
+**Replay.** Orders are replayed in time order with FIFO lots. Each sell closes the oldest lots, which gives realised P&L and the days each lot was held. Habits are counted as orders are replayed: buying below your average cost (averaging down), buying on a day the stock was up 3% or more (chasing), and buying after a fall of 3% or more.
+
+**Metrics.** Win rate, average win and loss, payoff ratio (average win / average loss), profit factor (gross profit / gross loss), holding days for winners and losers, largest position and top sector as a share of equity, cash share, orders per week and the return against the Nifty 50 over the same period.
+
+**Score** (0 to 100, starting at 50):
+
+| Factor | Effect |
+| :--- | :--- |
+| Return minus Nifty 50 return (after one day) | ±1.5 per percentage point, capped at ±15 |
+| Win rate (3 or more closed trades) | `(win rate − 50) / 5` |
+| Profit factor | `(PF − 1) × 8`, capped at ±10 |
+| Holding losers more than 1.5 times as long as winners | −6 |
+| Averaging down | −2 each, up to −8 |
+| Chasing up-days | −1.5 each, up to −6 |
+| More than 15 orders a week | −6 |
+| One stock over 25% of the account | −6 |
+| One sector over 40% | −4 |
+
+Grades: 80 and above Excellent, 65 Good, 45 Developing, below that Needs work.
+
+---
+
+## 7. VITTIYA Agent (`backend/chat.py`)
+
+1. **Plan and act.** The model receives the question, the system rules and the tool list. In each round it may call several tools; independent calls run in parallel. There are at most 6 rounds.
+2. **Tools.** Quotes, stock statistics, stock list screener, technical screens, comparison, news, web reference, causal simulation, IPOs, stress test, allocation plan (with live index examples), calculator, the user's saved portfolio and paper trades, and app tools that return actions for the client to perform.
+3. **Check.** If the user asked for an action and the reply claims it was done without an action tool being called, the agent is asked once to actually call it.
+4. **Answer** with sources taken only from tool results, and the screen to open.
+5. **Reliability.** On a rate limit the agent waits as long as the provider asks (up to 8 seconds) and retries, then tries smaller models. If no model is available, a deterministic fallback answers from the same live tools (calculators, IPOs, scenarios, stock ideas, technical screens, stock lookups, news, reference).
+
+---
+
+## 8. Voice (`src/lib/voice.ts`, `backend/voice.py`)
+
+- **End of speech detection.** The microphone level is measured as RMS every 50 ms. The first 300 ms learn the room's noise floor; speech is any level above `max(0.018, 2.8 × floor)`. Recording ends after 1.1 s of silence, after 8 s with no speech, or at 20 s.
+- **Transcription** with Whisper, given a prompt of market terms (NSE, Nifty, GMP, crore) to improve spelling.
+- **Speaking.** The reply is cleaned for speech (₹2,546 becomes "2,546 rupees", % becomes "percent"), split at sentence boundaries into clips of at most 190 characters, and the next clip is fetched while the current one plays. If the natural voice is unavailable, the best installed browser voice is chosen by language match and quality.
+
+---
+
+## 9. Caching (`backend/cache.py`)
+
+Each source call goes through `cached(key, ttl, loader, max_stale)`: a fresh value is returned within `ttl`; after that the loader runs again, and if it fails a value up to `max_stale` old is returned and marked stale so the app can say so. Concurrent requests for the same key share one upstream call.

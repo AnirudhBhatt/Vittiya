@@ -1,6 +1,6 @@
 # VITTIYA: Economic Intelligence Terminal
 
-VITTIYA is a web terminal for Indian and global markets. It combines live prices and charts, an analysed news feed, a causal graph that traces how a macro shock moves through sectors and stocks, IPO tracking with grey market premium data, portfolio stress testing, and a market assistant that answers questions from live data.
+VITTIYA is a web terminal for Indian and global markets. It combines live prices and charts, a sector heatmap, technical screeners, an analysed news feed, a causal graph that traces how a macro shock moves through sectors and stocks, IPO tracking with grey market premium data, portfolio stress testing, paper trading, and a research agent you can type or talk to that answers from live data and operates the app.
 
 **Live app:** https://vittiya.vercel.app
 
@@ -23,7 +23,7 @@ VITTIYA is a web terminal for Indian and global markets. It combines live prices
 
 | Module | What it does |
 | :--- | :--- |
-| **Dashboard** | Market breadth, index cards with sparklines, Nifty 50 movers, commodities, open IPOs and scenarios built from today's headlines. |
+| **Dashboard** | Market breadth, index cards with sparklines, a live Nifty 50 heatmap, Nifty 50 movers, commodities, open IPOs and scenarios built from today's headlines. |
 | **Explore Stocks** | All Nifty 50 constituents with live quotes, sector performance, an index chart with 1D to 5Y timeframes and a saved watchlist. |
 | **All Stocks** | Every stock on NSE and BSE (Mainboard and SME, about 5,300 companies) with the latest session's price, change, volume and turnover from the exchange bhavcopies, and every stock on NASDAQ, NYSE, NYSE American and Cboe (about 5,900). Live quotes for the rows on screen, search, exchange and industry filters, sorting and paging. |
 | **Stock detail** | Candlestick or line chart (1D, 1W, 1M, 3M, 6M, 1Y, 5Y) with SMA 20/50, RSI and volume, day and 52-week ranges, returns, volatility, dividends, company news and a SIP planner based on the stock's own 5-year CAGR. Prices show in the instrument's currency (₹, $ and so on). |
@@ -33,16 +33,17 @@ VITTIYA is a web terminal for Indian and global markets. It combines live prices
 | **IPOs** | The full history of Mainboard and SME issues (1,200+), open, upcoming, closed and listed, with price band, GMP, subscription and listing gains. Search across all of them and track the issues you applied for. |
 | **Commodities** | Energy, metals and agricultural futures with session ranges and the Indian sectors each one affects. |
 | **FX & Currency** | Live rupee cross rates, a conversion cost calculator (markup, GST slabs, fixed fees) and history charts. |
-| **Global Markets Map** | World map of benchmark indices coloured by the day's move, trade lanes that matter to India, and country headlines. |
+| **Market Heatmap** | Sector treemap of the Nifty 50, Nifty Next 50, Nifty Midcap 150, Nifty Bank and Nifty IT members: tiles sized by value traded (or equal), coloured by today's live move, with hover cards (price, intraday sparkline, value traded), breadth, median move, strongest and weakest sector, a sector strength chart and top movers. A World markets view shows country benchmarks grouped by region, a map with trade lanes that matter to India, and country headlines. |
+| **Screeners** | Eleven technical screens over about 250 stocks (Nifty 50, Next 50 and Midcap 150) computed from live daily candles: resistance breakouts and support breakdowns (20-day), MACD crosses, RSI oversold and overbought, 52-week highs and lows, volume shockers (2.5x the 20-day average) and golden and death crosses. Results show RSI, volume ratio, 52-week range position, a 60-day chart and the other screens each stock triggers. |
 | **Supply Chain** | Input sensitivities, suppliers, customers and revenue mix for major Indian companies, with live prices for each input. |
 | **Portfolio Stress Test** | Enter holdings, choose or type a shock, and get an estimated move per stock from its sector link and 1-year beta to the Nifty 50. |
 | **Paper Trading** | Practise with ₹10,00,000 of virtual money: buy and sell NSE/BSE stocks at live prices with realistic delivery charges, track positions, P&L and order history, and get a performance review (return vs Nifty 50, win rate, payoff ratio, holding periods, concentration and habits such as averaging down or chasing up-days) with a practice score. |
 | **My History** | Your own activity saved to the database: scenarios run, stress tests, questions asked, tracked IPOs, watchlist, holdings and SIP plans, with a private sync code to restore them on another device. |
 | **Calculators** | SIP, FD, lumpsum, SWP, mutual fund CAGR, SSY, income tax (old vs new), PPF, EPF, RD, EMI, GST and XIRR. |
-| **Assistant** | The VITTIYA Agent: plans, calls live tools in parallel (quotes, stock stats, screener, comparison, news, web reference, causal simulation, IPOs, stress test, allocation, your saved data and paper trades, calculations), cross-checks and answers with sources and a link to the right screen. Questions can be dictated and replies read aloud. |
+| **Assistant** | The VITTIYA Agent: plans, calls live tools in parallel (quotes, stock stats, stock list screener, technical screens, comparison, news, web reference, causal simulation, IPOs, stress test, allocation, your saved data and paper trades, calculations), cross-checks and answers with sources and a link to the right screen. Questions can be dictated and replies read aloud. |
 | **Voice assistant (VITTIYA Live)** | Full-screen, hands-free voice mode (button on every screen or `Alt + V`). Speak naturally; it detects when you stop, transcribes with Whisper, and the VITTIYA Agent answers in a natural neural voice while acting on the app: opening screens and stocks, placing paper orders, editing the watchlist, running scenarios or switching theme. Interrupt by tapping the orb, say "bye" to end. Falls back to the browser's own speech engine when the free speech quota is used up. English and Hindi. |
 
-Also included: installable desktop app on Windows and macOS (Chrome, Edge and Safari "Add to Dock") with its own window, icon and shortcuts; a live ticker strip with NSE and US session status, `Ctrl/Cmd + K` search across NSE, BSE and US listings, high-impact news alerts, dark and light themes, and a responsive layout for phones. Watchlist, holdings, SIP plans, tracked IPOs and the paper trading account are saved to the database under a private sync code, along with an activity history. Market data is never stored: every quote, chart, headline and IPO figure is fetched live, and anything a source cannot provide is shown as unavailable rather than filled with old or sample values.
+Also included: a consistent design system (Inter type, layered cards, page heroes, stat cards) in dark and light themes; installable desktop app on Windows and macOS (Chrome, Edge and Safari "Add to Dock") with its own window, icon and shortcuts; a live ticker strip with NSE and US session status, `Ctrl/Cmd + K` search across NSE, BSE and US listings, high-impact news alerts, dark and light themes, and a responsive layout for phones. Watchlist, holdings, SIP plans, tracked IPOs and the paper trading account are saved to the database under a private sync code, along with an activity history. Market data is never stored: every quote, chart, headline and IPO figure is fetched live, and anything a source cannot provide is shown as unavailable rather than filled with old or sample values.
 
 ---
 
@@ -52,9 +53,10 @@ Also included: installable desktop app on Windows and macOS (Chrome, Edge and Sa
 React + Vite frontend  ──/api──▶  FastAPI backend  ──▶  Yahoo Finance (quotes, charts, search)
                                         │             ──▶  RSS news feeds (Economic Times, Moneycontrol, Mint, NDTV Profit, Google News)
                                         │             ──▶  NSE/BSE lists and bhavcopies, NASDAQ Trader directory (all listed stocks)
+                                        │             ──▶  NSE Indices constituent lists (heatmap and screeners)
                                         │             ──▶  Wikipedia (reference links for the assistant)
                                         │             ──▶  IPO Guru API (IPO and GMP data, optional key)
-                                        │             ──▶  Groq or any OpenAI-compatible model API (optional key)
+                                        │             ──▶  Groq or any OpenAI-compatible model API (optional key; also Whisper and Orpheus for voice)
                                         ├── Postgres (Neon free tier) for user data and activity history
                                         └── short in-memory and CDN caching, per-IP rate limits
 ```
@@ -70,10 +72,12 @@ React + Vite frontend  ──/api──▶  FastAPI backend  ──▶  Yahoo Fi
 | `causal.py` | Weighted causal DAG, trigger parsing, topological propagation, scoring |
 | `voice.py` | Speech to text and natural voice through the Groq API |
 | `paper.py` | Paper trading review: FIFO replay, live valuation, benchmark and habit analysis |
+| `heatmap.py` | Index constituents by sector with live moves for the stock heatmap |
+| `screens.py` | Technical indicators (RSI, MACD, moving averages, 20-day and 52-week extremes, volume ratio) and the eleven screens |
 | `universe.py` | Every NSE, BSE and US-listed stock (NSE securities lists, NSE and BSE bhavcopies, NASDAQ Trader symbol directory) |
 | `ipo.py` | Live IPO and GMP feed (shown as unavailable when the source is down) |
 | `store.py` | User data and activity history in Postgres (SQLite locally) |
-| `chat.py` | Assistant with tool calling and a deterministic fallback when no model key is set |
+| `chat.py` | VITTIYA Agent: plan, parallel tool calls, app actions, retry on rate limits, and a deterministic fallback from live data when no model is available |
 | `cache.py` | Short-lived request cache that keeps sources within their rate limits |
 
 ### Causal engine in brief
@@ -94,6 +98,8 @@ React + Vite frontend  ──/api──▶  FastAPI backend  ──▶  Yahoo Fi
 | GET | `/api/search?q=` | Symbol search |
 | GET | `/api/markets/overview` | Indices, Nifty 50, movers, sectors, breadth |
 | GET | `/api/commodities`, `/api/fx`, `/api/heatmap` | Commodity, currency and country index quotes |
+| GET | `/api/heatmap/stocks?index=nifty50\|next50\|midcap150\|bank\|it` | Index members by sector with live moves, breadth and sector strength |
+| GET | `/api/screens` | Technical screens with counts and per-stock indicators |
 | GET | `/api/news`, `/api/news/search?q=` | Analysed news feed and search |
 | GET | `/api/universe?market=india\|us&q=&exchange=&industry=&sort=&page=` | All listed stocks in India or the US |
 | GET | `/api/ipos` | IPO list (full history) |
@@ -168,10 +174,13 @@ The project deploys to Vercel's free tier as one project: the Vite build is serv
 │   │   ├── common/           Header ticker, search, chart, logo
 │   │   ├── ui/               Shared UI primitives
 │   │   └── modules/          One folder per feature
-│   ├── hooks/                useApi (polling), usePersistentState
-│   ├── lib/                  Formatting helpers, timeframes
+│   ├── hooks/                useApi (polling), usePersistentState, useLightTheme
+│   ├── lib/                  Formatting, timeframes, treemap layout, voice, paper trading, sync
 │   └── services/api.ts       Typed API client
 ├── diagrams/, screenshots/   Project report material
+├── public/                   PWA manifest, service worker, icons
+├── API_README.md             Full API reference
+├── ALGORITHMS_README.md      Algorithms and formulas
 ├── vercel.json, render.yaml  Deployment configs
 └── .env.example
 ```
@@ -180,4 +189,4 @@ The project deploys to Vercel's free tier as one project: the Vite build is serv
 
 ## Data and disclaimer
 
-Market data comes from public Yahoo Finance endpoints and may be delayed. IPO data is provided by IPO Guru. News belongs to the respective publishers and links to the original articles. VITTIYA is an educational project; nothing in it is investment advice.
+Market data comes from public Yahoo Finance endpoints and may be delayed. Index constituents come from NSE Indices and session data from NSE and BSE bhavcopies. IPO data is provided by IPO Guru. News belongs to the respective publishers and links to the original articles. VITTIYA is an educational project; nothing in it is investment advice.

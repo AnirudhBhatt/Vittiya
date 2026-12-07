@@ -1,199 +1,131 @@
-# 🎤 VITTIYA AI — TEAM PRESENTATION SCRIPT & ORAL SPEECH GUIDE
+# VITTIYA: Team Presentation Script and Speech Guide
 
-> **Seminar & Synopsis Evaluation Presentation Script**  
-> **Project:** Vittiya AI — Macroeconomic Causal DAG Engine & Financial Intelligence Platform  
-> **Specialization:** B.Tech Computer Science & Engineering (Full Stack Development)  
-> **Mentor:** Dr. Adeeb Mansoor Ansari  
+> Seminar and evaluation presentation script
+> **Project:** VITTIYA, Economic Intelligence Terminal for Indian and global markets
+> **Specialization:** B.Tech Computer Science & Engineering (Full Stack Development)
+> **Mentor:** Dr. Adeeb Mansoor Ansari
+> **Live demo:** https://vittiya.vercel.app
 
 ---
 
-## 👥 Team Speaker Division Matrix
+## Speaker division
 
-| Speaker Name | SAP ID | Specialization & Role | Assigned Presentation Slides |
+| Speaker | SAP ID | Role | Slides |
 | :--- | :--- | :--- | :--- |
-| **Speaker 1: Anirudh Bhatt (ME)** | `500119692` | Core System Architect & Team Lead | **Slides 1, 2, 3, 4, 12** (Title, Abstract, Problem Statement, Conclusion & Future Work) |
-| **Speaker 2: Himanshu Kadyan** | `500124212` | Full-Stack & Market Data Engineer | **Slides 5, 6, 7, 15** (Objectives, Methodology, Tech Stack, Flowchart Diagram) |
-| **Speaker 3: Ishita Pradhan** | `500119414` | UI/UX & Groww Design System Engineer | **Slides 8, 9, 16** (Screenshots Gallery, PERT Timeline Chart & Schedule) |
-| **Speaker 4: Pranav Rai** | `500124723` | Data Analytics & Risk Modeling Engineer | **Slides 10, 11, 13** (Black-Box Testing, Performance Discussion, References & Q&A) |
+| **Speaker 1: Anirudh Bhatt** | 500119692 | System architect, causal graph engine, team lead | 1, 2, 3, 4, 12 (title, abstract, problem, conclusion and future work) |
+| **Speaker 2: Himanshu Kadyan** | 500124212 | Full stack and market data | 5, 6, 7, 15 (objectives, methodology, tech stack, flowchart) |
+| **Speaker 3: Ishita Pradhan** | 500119414 | UI/UX and design system | 8, 9, 16 (screens and live demo, PERT chart and schedule) |
+| **Speaker 4: Pranav Rai** | 500124723 | Data analytics and risk modelling | 10, 11, 13 (testing, performance and analytics, references and Q&A) |
 
 ---
 
-## 📢 SLIDE-BY-SLIDE ORAL SCRIPT & TECHNICAL HIGHLIGHTS
+## Speaker 1: Anirudh Bhatt (slides 1, 2, 3, 4 and 12)
+
+### Slides 1 and 2: Title and team
+> "Good morning respected mentor Dr. Adeeb Mansoor Ansari sir and members of the evaluation committee. I am Anirudh Bhatt, presenting with my teammates Himanshu Kadyan, Ishita Pradhan and Pranav Rai from B.Tech Computer Science and Engineering, Full Stack Development. Our major project is **VITTIYA, an Economic Intelligence Terminal** for Indian and global markets, and it is live at vittiya.vercel.app."
+
+### Slide 3: Abstract
+> "VITTIYA brings together live market data, analysed news, a causal engine that explains how a macro shock moves through sectors and stocks, a research agent you can type or talk to, and tools to practise and review your own investing, all free.
+>
+> It covers every NSE and BSE stock, global indices, commodities and currencies; a live sector heatmap and technical screeners; a news radar with sentiment and 1st, 2nd and 3rd-order effects; IPOs with grey market premium; portfolio stress tests; and paper trading with a performance review.
+>
+> It is built for retail investors, students of finance, IPO applicants and analysts who want to understand why markets move, not just what moved."
+
+**Highlights:** live data only, explainable causal scores, agent with voice, zero cost.
+
+### Slide 4: Problem statement
+> "Retail investors face three problems.
+>
+> First, **scattered information**: prices, news, IPO data and analysis live on different sites, and free tools often show delayed or incomplete data.
+>
+> Second, **no explanation of cause and effect**: when crude oil spikes or the RBI changes rates, existing tools show the price move but not which sectors and companies it reaches next, or why.
+>
+> Third, **no safe way to practise with feedback**: beginners learn with real money and rarely see their own habits, such as averaging down or chasing rallies.
+>
+> VITTIYA addresses all three in one free terminal."
+
+### Slide 12: Conclusion and future work
+> "To conclude, VITTIYA unifies live market data, explainable causal analysis, analysed news, a research agent with voice, and practice trading with feedback in a single free web app that installs on Windows and macOS.
+>
+> Next we plan watchlist price alerts and an events calendar, stock SIPs in paper trading, read-only broker integration, and learning the causal graph's edge weights from historical data.
+>
+> Thank you. We are happy to take questions."
 
 ---
 
-### 🎙️ SPEAKER 1: ANIRUDH BHATT (ME)
-*Assignee: Slides 1, 2, 3, 4 & 12*
+## Speaker 2: Himanshu Kadyan (slides 5, 6, 7 and 15)
 
-#### **SLIDE 1 & 2: Title Slide & Team Introduction**
-- **Oral Speech Script**:
-  > *"Good morning respected mentor Dr. Adeeb Mansoor Ansari sir and honorable members of the evaluation committee. I am Anirudh Bhatt, representing team 4 alongside my teammates Himanshu Kadyan, Ishita Pradhan, and Pranav Rai from B.Tech Computer Science & Engineering specializing in Full Stack Development.*
-  >
-  > *Today, we are honored to present our Major Project titled **'VITTIYA: AI-Powered Real-Time Financial Intelligence, Causal Risk Analytics & Institutional Market Terminal'**."*
+### Slide 5: Objectives
+> "Our objectives were:
+> 1. Live, correct market data for Indian and global indices, every NSE and BSE stock, commodities and currencies, shown in each instrument's own currency and session status.
+> 2. A causal engine that propagates a shock through a graph of macro drivers and sectors and explains its scores.
+> 3. A news pipeline that removes duplicates, scores sentiment and traces ripple effects.
+> 4. A research agent that uses live tools, cites sources and can operate the app, including by voice.
+> 5. Practice trading with an honest performance review.
+> 6. Everything deployed on free tiers."
 
-- **Technical Highlights to Mention**:
-  - Emphasize that our specialization is **Full Stack Development**.
-  - Frame **Vittiya AI** as an enterprise-grade financial terminal bridging front-end user interfaces, real-time data streaming, and non-linear risk modeling.
+### Slides 6 and 15: Methodology and architecture
+> "As the flowchart shows, the React app calls our FastAPI backend on the same domain. The backend fetches data directly from the sources: Yahoo Finance for prices and candles, NSE and BSE files for the full stock list, NSE Indices for index members, publisher RSS feeds for news, IPO Guru for IPOs and Groq for the language model and voice.
+>
+> Every source call passes through a short cache so we stay within each source's limits, and if a source fails the app says so rather than showing old or sample data.
+>
+> On top of the data, the backend runs our analysis: the causal engine, which traverses the graph in topological order with damping per hop; the news analysis; the technical screens; the heatmap; and the paper trading review. User data such as the watchlist and paper account is stored in Postgres under a private sync code."
 
----
+**Highlights:** server-side data access (no browser proxies), caching with labelled stale values, O(V + E) graph traversal.
 
-#### **SLIDE 3: Abstract & Core System Innovation**
-- **Oral Speech Script**:
-  > *"To provide a high-level overview: VITTIYA is a full-stack, high-frequency financial market terminal that unifies three core capabilities—real-time exchange streaming, Directed Acyclic Graph (DAG) causal risk analytics, and Chittorgarh-verified IPO tracking.*
-  >
-  > *Existing financial portals suffer from data latency, price string distortion, and linear risk screeners. VITTIYA overcomes these vulnerabilities by engineering an 8-second REST streaming pipeline, a regex string sanitization engine, live Grey Market Premium tracking, and non-linear graph risk propagation.*
-  >
-  > *Our system serves four distinct beneficiary classes: active retail traders, IPO applicants, enterprise risk officers, and quantitative financial analysts."*
-
-- **Technical Highlights to Mention**:
-  - 8-second REST API streaming frequency.
-  - Non-linear graph propagation vs linear stock screeners.
-  - Four beneficiary classes.
+### Slide 7: Tools and technologies
+> "Frontend: React 19 with TypeScript, Vite 8 and Tailwind CSS 4. Backend: Python FastAPI with async HTTP. Database: Neon Postgres. Hosting: Vercel, free tier, with the backend as a serverless function. AI: an open-weight language model, Whisper speech recognition and a neural voice through Groq's free tier."
 
 ---
 
-#### **SLIDE 4: Problem Statement & Market Vulnerabilities**
-- **Oral Speech Script**:
-  > *"Why did we build VITTIYA? Retail market participants currently face three critical systemic vulnerabilities:*
-  >
-  > *First, **Data Latency & Stale Feeds**: Free retail tools rely on 15-minute delayed updates or fragile web scraping, forcing traders to make capital decisions on obsolete data.*
-  >
-  > *Second, **The Price Distortion Bug**: A widespread JavaScript parsing flaw occurs when price strings containing formatting commas (such as `'24,440.05'`) are processed by `parseFloat()`. The parser truncates at the comma, returning `24.0` instead of `24440.05`! Secondary multipliers then distort the Nifty 50 index to corrupted values like `249.96`.*
-  >
-  > *Third, **Absence of Non-Linear Causal Risk Analytics**: Traditional tools evaluate stocks in isolated silos. When a geopolitical shock occurs—such as a Red Sea naval conflict—investors cannot visualize how commodity price spikes ripple into corporate margin compression and equity drawdowns.*
-  >
-  > *VITTIYA directly solves all three vulnerabilities."*
+## Speaker 3: Ishita Pradhan (slides 8, 9 and 16)
 
-- **Technical Highlights to Mention**:
-  - Explain the `parseFloat("24,440.05")` comma truncation bug clearly.
-  - Contrast linear stock screeners with non-linear causal graph networks.
+### Slide 8: Screens and live demo
+> "Let me show the application.
+> - **Dashboard:** market breadth, index cards, a live Nifty 50 heatmap, movers, commodities, IPOs and scenarios from today's headlines.
+> - **Heatmap:** every index stock as a tile grouped by sector, sized by money traded and coloured by today's move, with hover details, sector strength and top movers.
+> - **Screeners:** breakouts, RSI, MACD, 52-week highs and lows and volume shockers across 250 stocks.
+> - **Causal DAG:** type 'crude spikes to 110 dollars' and watch the shock flow to paints, aviation and oil marketing companies, with formulas.
+> - **VITTIYA Live:** press Alt + V and ask by voice; it answers and acts, for example placing a paper trade."
 
----
+**Demo tip:** open the heatmap and the causal DAG first; they are the most visual.
 
-### 🎙️ SPEAKER 2: HIMANSHU KADYAN
-*Assignee: Slides 5, 6, 7 & 15 (Methodology & Flowchart)*
-
-#### **SLIDE 5: Project Objectives**
-- **Oral Speech Script**:
-  > *"Thank you Anirudh. I am Himanshu Kadyan, and I will walk you through our technical objectives and methodology.*
-  >
-  > *Our primary engineering objectives were:
-  > 1. To deliver real-time, uncorrupted market data for Indian indices (Nifty 50, Sensex, Bank Nifty), global indices (S&P 500, Nasdaq, FTSE 100), commodities, and FX pairs.
-  > 2. To build the Sanitize-and-Parse (SAP) Regex Engine to eliminate floating-point string distortion bugs.
-  > 3. To model macroeconomic shocks using Directed Acyclic Graphs (DAGs) to trace multi-order ripples.
-  > 4. To integrate a verified Chittorgarh IPO Hub with live Grey Market Premium (GMP) listing returns."*
+### Slides 9 and 16: PERT chart and critical path
+> "We planned the work with three-point estimates, T_e = (a + 4m + b) / 6, across eight tasks. The critical path is:
+> - Task A, requirements and scope: 2 weeks
+> - Tasks B and C, data integration and core services: 3.5 weeks
+> - Tasks E and G, causal engine and alerts: 4.5 weeks
+> - Task H, integration, testing and deployment: 2 weeks
+>
+> This gives a critical path of about 10.91 weeks, roughly 11 weeks. Tasks D and F run in parallel with slack, so they do not delay delivery."
 
 ---
 
-#### **SLIDE 6 & 15: Methodology & System Architecture Flowchart**
-- **Oral Speech Script (Pointing to Figure 1.1 Flowchart)**:
-  > *"As shown in our System Methodology Flowchart on Slide 15, VITTIYA executes across six integrated engineering stages:*
-  >
-  > *Stage 1 is our **Real-Time Market Streamer**, executing asynchronous polling every 8 seconds from Yahoo Finance REST APIs via a resilient multi-proxy stack with 3500ms AbortSignal timeouts.*
-  >
-  > *Stage 2 is the **SAP Numerical Sanitization Pipeline**, executing regular expression replace operations `replace(/,/g, '')` before IEEE 754 float conversion.*
-  >
-  > *Stage 3 is the **Chittorgarh IPO Integration Hub**, tracking Open, Closed, Upcoming, and Applied IPOs with listing return formulas: $R_{\text{listing}} = (\text{GMP} / P_{\text{upper}}) \times 100\%$.*
-  >
-  > *Stage 4 is **Causal DAG Propagation**, using topological sort algorithms $G = (V, E)$ to calculate Impact, Opportunity, and Risk scores.*
-  >
-  > *Stage 5 & 6 are the **Stock Profile Inspector** and **Enterprise Alert Bus** for dynamic candlestick charting and glassmorphic notifications."*
+## Speaker 4: Pranav Rai (slides 10, 11 and 13)
 
-- **Technical Highlights to Mention**:
-  - Explain 3500ms AbortSignal timeout logic for proxy failovers.
-  - Mention $O(V+E)$ topological sort graph complexity.
+### Slide 10: Testing
+> "Before every release we run static checks and a production build: TypeScript type checking, linting and the Vite build must pass with no errors. We then check every API endpoint against live sources and walk through each screen on desktop and mobile, in dark and light themes, with the browser console open to confirm there are no runtime errors. The agent is tested with real questions, such as 'which stocks are oversold right now', and its answers are compared with the screeners and the source data."
+
+### Slide 11: Performance and analytics
+> "Performance comes from batching and caching: quotes are fetched 20 symbols per request, the 250-stock technical scan finishes in about three seconds and is cached for fifteen minutes, and public responses are cached at Vercel's edge.
+>
+> On analytics: the causal scores use 100 × tanh of the summed sector impacts divided by three; confidence is 0.92 to the power of the number of hops, adjusted when live prices confirm or contradict the shock; the screens use standard RSI, MACD and moving averages; and the paper trading review scores behaviour against the Nifty 50."
 
 ---
 
-#### **SLIDE 7: Tools & Technologies**
-- **Oral Speech Script**:
-  > *"Our technology stack was selected for maximum performance and type safety:
-  > - **Frontend**: React 18 with TypeScript 5 for robust type-safe state management.
-  > - **Build System**: Vite 8 delivering sub-600ms production builds.
-  > - **Styling**: Tailwind CSS v3 with glassmorphism design tokens.
-  > - **Proxy Stack**: Dual-proxy middleware (`allorigins.win`, `corsproxy.io`) to bypass browser CORS origin boundaries."*
+## Expected questions and answers
 
----
+### Q1. How do you get live data without browser CORS problems?
+**Himanshu:** "The browser never calls the data sources directly. It calls our FastAPI backend on the same domain, and the backend fetches from Yahoo Finance, the exchanges, the news feeds and the IPO API server to server. A short cache keeps us within each source's limits."
 
-### 🎙️ SPEAKER 3: ISHITA PRADHAN
-*Assignee: Slides 8, 9 & 16 (Screenshots, PERT Chart & Timelines)*
+### Q2. How is the causal risk score calculated?
+**Anirudh / Pranav:** "We model the economy as a directed acyclic graph of drivers, channels and sectors. A scenario sets shocks on driver nodes, and we propagate them in topological order: each edge multiplies by its elasticity and a damping factor of 0.85. Then risk is 100 × tanh of the summed negative sector impacts divided by three, opportunity uses the positive impacts, and confidence is the mean of 0.92 to the power of hops, nudged by live prices."
 
-#### **SLIDE 8: User Interface Screenshots & Module Showcase**
-- **Oral Speech Script**:
-  > *"Thank you Himanshu. I am Ishita Pradhan, and I will present the user interface and project schedule governance.*
-  >
-  > *On Slide 8, you can see high-definition screenshots of our actual running web application:
-  > - **Figure 8.1: Master Executive Dashboard**: Features our top ticker strip with green/red flash animations, live market depth, and global risk heatmaps.
-  > - **Figure 8.2: AI Causal DAG Engine**: Displays our interactive node canvas where trigger events radiate into commodity, industry, and portfolio nodes."*
+### Q3. How does the agent avoid making things up?
+**Anirudh:** "It answers only from tool results. It calls live tools for quotes, news, screens and simulations, cites only the sources those tools return, and if the model is unavailable a deterministic fallback answers from the same live tools. If it claims to have done an action without calling the tool, it is made to call it."
 
----
+### Q4. What does the paper trading review measure?
+**Pranav:** "It replays your orders first in, first out, then measures win rate, payoff ratio, profit factor, holding periods, concentration and habits such as averaging down or buying after a 3% rise, and compares your return with the Nifty 50 over the same period. These combine into a score from 0 to 100."
 
-#### **SLIDE 9 & 16: PERT Network Chart & Critical Path Analysis**
-- **Oral Speech Script (Pointing to PERT Network Chart)**:
-  > *"On Slide 16, we present our PERT Network Chart and Schedule Analysis. We used Three-Point Time Estimation $T_e = (a + 4m + b) / 6$ across 8 core engineering tasks.*
-  >
-  > *As highlighted in green on our PERT chart, our **Critical Path** consists of:
-  > - **Milestone 01 ➔ 02**: Task A (Requirements & Scope — 2 Wks)
-  > - **Milestone 02 ➔ 05**: Task B & C (API Setup & SAP Regex Engine — 3.5 Wks)
-  > - **Milestone 05 ➔ 06**: Task E & G (AI Causal DAG Engine & Alert Bus — 4.5 Wks)
-  > - **Milestone 06 ➔ 07**: Task H (Integration, Testing & Deployment — 2 Wks)*
-  >
-  > *This yields a total governing critical path project duration of **10.91 Weeks (~11 Weeks)**. Parallel tasks D and F possess slack buffer time and do not delay final delivery."*
-
-- **Technical Highlights to Mention**:
-  - Milestone nodes 01 through 07.
-  - Explain why Slack = 0.0 Weeks on the Critical Path.
-
----
-
-### 🎙️ SPEAKER 4: PRANAV RAI
-*Assignee: Slides 10, 11 & 13 (Testing, Performance & References)*
-
-#### **SLIDE 10: Testing Methodology & Black-Box Results**
-- **Oral Speech Script**:
-  > *"Thank you Ishita. I am Pranav Rai, and I will cover our testing results, performance metrics, and conclusions.*
-  >
-  > *We subjected VITTIYA to comprehensive Black-Box Testing across 112 formal test cases covering string sanitization, ticker updates, DAG topological propagation, IPO calculations, and alert triggers.*
-  >
-  > *As shown in Table 1, we achieved a **100% Pass Rate** across all 112 test cases with zero software failures."*
-
----
-
-#### **SLIDE 11: Performance Discussion & Benchmark Metrics**
-- **Oral Speech Script**:
-  > *"Regarding performance metrics:
-  > - **Market Ticker**: Achieves sub-100ms UI interaction response time and an 8-second streaming refresh cycle.
-  > - **Exchange Hours Engine**: Automatically validates Indian Standard Time (IST 09:15 AM - 03:30 PM) to freeze closed markets at official settlement quotes.
-  > - **Causal DAG Engine**: Executes $O(V+E)$ topological graph sorting to instantly compute Impact, Opportunity, and Risk scores."*
-
----
-
-#### **SLIDE 12 (Re-Handshake to Team Lead Anirudh for Conclusion)**
-- **Speaker 1 (Anirudh)**:
-  > *"To conclude: VITTIYA successfully unifies real-time streaming, regex price sanitization, non-linear risk modeling, and IPO tracking into a single enterprise terminal. 
-  >
-  > Our future roadmap includes Phase I institutional broker API trading integration, Phase II fine-tuned FinBERT LLM sentiment scoring, and Phase III reinforcement learning portfolio optimization.
-  >
-  > Thank you sir. We are now open for Q&A questions."*
-
----
-
-## ❓ ANTICIPATED EVALUATOR Q&A QUESTIONS & MODEL ANSWERS
-
-### **Q1: How do you bypass browser CORS restrictions when fetching Yahoo Finance REST APIs?**
-- **Model Answer (Himanshu)**:
-  > *"We engineered a multi-tier proxy middleware fallback stack using public CORS proxies like `api.allorigins.win` and `corsproxy.io`. Each request is attached with an `AbortSignal.timeout(3500ms)`. If Proxy 1 fails or times out, the system automatically fails over to Proxy 2, ensuring 99.9% uptime without breaking browser Same-Origin Policy."*
-
-### **Q2: What is the exact price distortion bug and how does your SAP engine fix it?**
-- **Model Answer (Anirudh / Himanshu)**:
-  > *"Standard JavaScript `parseFloat('24,440.05')` encounters a comma delimiter and truncates parsing at index 2, returning `24.0`. Downside multipliers then jump Nifty 50 to corrupted values like `249.96`. Our Sanitize-and-Parse (SAP) engine executes `replace(/,/g, '')` regex sanitization before float evaluation, guaranteeing zero price distortion."*
-
-### **Q3: What algorithm is used to calculate the Causal DAG Risk Score?**
-- **Model Answer (Pranav)**:
-  > *"We model the financial network as a Directed Acyclic Graph $G = (V, E)$ and run an $O(V+E)$ topological sort traversal. The Downside Risk Score is computed using:*
-  > $$R_{\text{total}} = \min \left( 100, \, \frac{\sum_{k \in V_{\text{risk}}} \left( C_k \times L_k \times \text{Vol}_k \right)}{|V_{\text{risk}}|} \times 10 \right)$$
-  > *Where $C_k$ is node confidence, $L_k$ is debt leverage/feedstock dependency, and $\text{Vol}_k$ is drawdown volatility."*
-
-### **Q4: Why does your PERT chart show a project duration of 11 weeks?**
-- **Model Answer (Ishita)**:
-  > *"We used PERT Three-Point Estimation $T_e = (a + 4m + b) / 6$. Summing expected durations along our Critical Path (Tasks A ➔ B ➔ C ➔ E ➔ H) yields $2.0 + 2.17 + 1.5 + 3.17 + 2.07 = 10.91$ weeks (~11 Weeks)."*
+### Q5. Why does your PERT chart give about 11 weeks?
+**Ishita:** "Using T_e = (a + 4m + b) / 6, the expected durations on the critical path A, B, C, E and H add up to 2.0 + 2.17 + 1.5 + 3.17 + 2.07 = 10.91 weeks."
