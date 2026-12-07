@@ -803,9 +803,7 @@ async def _complete(p: Dict[str, Any], messages: List[Dict[str, Any]], use_tools
 
     plan = []
     for i, model in enumerate(models):
-        # Backups get a tighter reply budget, since the free tier counts it against the per-minute limit up front.
-        body: Dict[str, Any] = {"model": model, "messages": messages, "temperature": 0.2,
-                                "max_tokens": max_tokens if model == p["model"] else min(max_tokens, 1000)}
+        body: Dict[str, Any] = {"model": model, "messages": messages, "temperature": 0.2, "max_tokens": max_tokens}
         if tools:
             # Voice turns send a smaller toolset: fewer tokens per call, so the per-minute budget lasts longer.
             body["tools"], body["tool_choice"] = tools, "auto"
@@ -872,7 +870,9 @@ async def _complete(p: Dict[str, Any], messages: List[Dict[str, Any]], use_tools
                     note = f"{main} low on tokens this minute" + (f" ({free:,.0f} free, needs ~{pneed:,})" if free is not None else "")
                 p.setdefault("skipped", []).append(note)
             p["used_model"] = model
-            return data["choices"][0]["message"]
+            msg = data["choices"][0]["message"]
+            msg["_cut"] = data["choices"][0].get("finish_reason") == "length"
+            return msg
         if r.status_code == 429:
             _cool(model, r)
         note = f"{model.split('/')[-1]} {r.status_code}{_limit_kind(r)}"
@@ -1163,6 +1163,14 @@ def _transcript(turns: List[Dict[str, str]], limit: int) -> str:
     return "\n".join(lines)[-limit:]
 
 
+def _trim_cut(text: str) -> str:
+    """A reply that hit its length budget ends mid-sentence: keep it up to the last complete line or sentence."""
+    text = text.rstrip()
+    floor = int(len(text) * 0.5)
+    cut = max(text.rfind("\n", floor), text.rfind(". ", floor), text.rfind("|\n", floor))
+    return (text[:cut + 1] if cut > 0 else text).rstrip()
+
+
 async def _review(p: Dict[str, Any], reviewer: str, turns: List[Dict[str, str]], digest: Optional[str],
                   evidence: List[Tuple[str, Dict[str, Any], str]], draft: str, voice: bool, timeout: float) -> Dict[str, Any]:
     started = time.time()
@@ -1190,7 +1198,8 @@ async def _review(p: Dict[str, Any], reviewer: str, turns: List[Dict[str, str]],
     if r.status_code == 429:
         _cool(reviewer, r)
     if r.status_code != 200:
-        return {"status": "busy" if r.status_code == 429 else "unavailable", "code": r.status_code, "seconds": secs}
+        return {"status": "busy" if r.status_code in (413, 429) else "unavailable", "code": r.status_code, "seconds": secs,
+                "why": _limit_kind(r)}
     data = _json_obj(r.json()["choices"][0]["message"].get("content") or "")
     if not data:
         return {"status": "unavailable", "seconds": secs}
@@ -1240,7 +1249,7 @@ async def chat(messages: List[Dict[str, str]], code: Optional[str] = None, voice
     evidence: List[Tuple[str, Dict[str, Any], str]] = []
 
     async def finish(msg: Dict[str, Any]) -> Dict[str, Any]:
-        text, tab = _extract_tab(msg.get("content") or "")
+        text, tab = _extract_tab(_trim_cut(msg.get("content") or "") if msg.get("_cut") else msg.get("content") or "")
         text = _name_links(text, titles)
         drafter = p.get("used_model", p["model"])
         team: Dict[str, Any] = {"drafter": model_label(drafter), "reviewer": None, "verdict": None}
@@ -1259,7 +1268,7 @@ async def chat(messages: List[Dict[str, str]], code: Optional[str] = None, voice
                 if rv["status"] == "busy" or rv.get("code") in (400, 404):
                     team["verdict"] = "unavailable"
                     p.setdefault("skipped", []).append(f"reviewer {reviewer.split('/')[-1]} "
-                                                       + ("low on tokens" if rv.get("code") == 0 else f"{rv.get('code')}"))
+                                                       + ("low on tokens" if rv.get("code") == 0 else f"{rv.get('code')}{rv.get('why', '')}"))
                     continue  # rate limited, out of budget or not served: the next reviewer may be free
                 if rv["status"] == "unavailable":
                     team["verdict"] = "unavailable"
