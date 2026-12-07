@@ -657,10 +657,11 @@ def _retry_after(r: Any) -> Optional[float]:
 def _limit_kind(r: Any) -> str:
     """Which free-tier limit was hit (requests or tokens, per minute or per day), without the account details."""
     text = getattr(r, "text", "") or ""
-    m = re.search(r"\((RPM|RPD|TPM|TPD|ASH|ASD)\)", text)
+    m = re.search(r"\((RPM|RPD|TPM|TPD|ITPM|OTPM|ASH|ASD)\)", text)
     if m:
-        nums = re.search(r"Limit (\d+), Used (\d+), Requested (\d+)", text)
-        return f" {m.group(1)}" + (f" (limit {nums.group(1)}, used {nums.group(2)}, asked {nums.group(3)})" if nums else "")
+        nums = re.search(r"Limit (\d+)(?:, Used (\d+))?, Requested (\d+)", text)
+        return f" {m.group(1)}" + (f" (limit {nums.group(1)}" + (f", used {nums.group(2)}" if nums.group(2) else "")
+                                   + f", asked {nums.group(3)})" if nums else "")
     try:
         msg = str(json.loads(text).get("error", {}).get("message") or "")
     except Exception:
@@ -687,10 +688,19 @@ def _ready(model: str) -> bool:
 # request up front, so a request is sent to a model that can take it instead of finding out from a refusal.
 _BUDGET: Dict[str, Tuple[float, float, float, float]] = {}
 TPM_DEFAULT = 8000.0
+# Characters per prompt token for each model, learned from the usage the provider reports (tokenizers differ).
+_RATIO: Dict[str, float] = {}
+# Largest prompt a model accepted in one request, learned from a "request too large" refusal: (tokens, until).
+_MAX_INPUT: Dict[str, Tuple[float, float]] = {}
 
 
 def _note_budget(model: str, r: Any) -> None:
     h = getattr(r, "headers", None) or {}
+    if getattr(r, "status_code", 0) == 413:
+        cap = re.search(r"Limit (\d+)", getattr(r, "text", "") or "")
+        if cap:
+            _MAX_INPUT[model] = (float(cap.group(1)), time.time() + 900)
+        return
     if getattr(r, "status_code", 0) == 429:
         nums = re.search(r"Limit (\d+), Used (\d+), Requested (\d+)", getattr(r, "text", "") or "")
         delay = _retry_after(r)
@@ -735,10 +745,26 @@ def _wait_for(model: str, need: float) -> float:
     return (need - free) / rate if rate > 0 else math.inf
 
 
+def _chars(body: Dict[str, Any]) -> int:
+    return len(json.dumps(body["messages"], ensure_ascii=False)) + (len(json.dumps(body["tools"])) if body.get("tools") else 0)
+
+
 def _estimate(body: Dict[str, Any]) -> int:
-    """Rough token count of a request as the rate limiter sees it: the prompt plus the reply budget."""
-    chars = len(json.dumps(body["messages"], ensure_ascii=False)) + (len(json.dumps(body["tools"])) if body.get("tools") else 0)
-    return int(chars / 3.6) + int(body.get("max_tokens") or 0)
+    """Token count of a request as the rate limiter sees it: the prompt plus the reply budget."""
+    model = body.get("model") or ""
+    ratio = _RATIO.get(model) or (4.2 if model.startswith("openai/gpt-oss") else 3.6)
+    return int(_chars(body) / ratio * 1.03) + int(body.get("max_tokens") or 0)
+
+
+def _learn_ratio(model: str, body: Dict[str, Any], prompt_tokens: Any) -> None:
+    if isinstance(prompt_tokens, int) and prompt_tokens > 200:
+        seen = _chars(body) / prompt_tokens
+        _RATIO[model] = round(0.6 * _RATIO[model] + 0.4 * seen, 3) if model in _RATIO else round(seen, 3)
+
+
+def _too_large(model: str, body: Dict[str, Any]) -> bool:
+    cap = _MAX_INPUT.get(model)
+    return bool(cap and cap[1] > time.time() and _estimate({**body, "max_tokens": 0}) > cap[0] * 0.95)
 
 
 def _fit(messages: List[Dict[str, Any]], fixed: int, room: float) -> None:
@@ -784,8 +810,11 @@ async def _complete(p: Dict[str, Any], messages: List[Dict[str, Any]], use_tools
             # Voice turns send a smaller toolset: fewer tokens per call, so the per-minute budget lasts longer.
             body["tools"], body["tool_choice"] = tools, "auto"
         need = _estimate(body)
-        # A model that was refused recently counts as free once its cooldown ends.
+        # A model that was refused recently counts as free once its cooldown ends; one that cannot take a prompt this
+        # large goes last.
         wait = max(_wait_for(model, need) if p.get("name") == "groq" else 0.0, _COOLDOWN.get(model, 0.0) - time.time(), 0.0)
+        if _too_large(model, body):
+            wait = math.inf
         plan.append((i, model, body, need, wait))
     # Models that can take the request within a moment go first, in the preferred order. If none can, wait for the one
     # that frees up soonest when that is a short wait; otherwise try them in order anyway, since the estimate is cautious.
@@ -800,7 +829,7 @@ async def _complete(p: Dict[str, Any], messages: List[Dict[str, Any]], use_tools
     elif later and later[0][4] <= allowance:
         order = [(later[0], later[0][4])] + [(x, 0.0) for x in sorted(later[1:], key=lambda x: x[0])]
     else:
-        order = [(x, 0.0) for x in plan]
+        order = [(x, 0.0) for x in sorted(plan, key=lambda x: (x[4] == math.inf, x[0]))]
 
     tried: set = set()
     for (_, model, body, need, _w), pause in order:
@@ -829,6 +858,7 @@ async def _complete(p: Dict[str, Any], messages: List[Dict[str, Any]], use_tools
         if r.status_code == 200:
             data = r.json()
             u = data.get("usage") or {}
+            _learn_ratio(model, body, u.get("prompt_tokens"))
             p.setdefault("usage", []).append({
                 "model": model.split("/")[-1], "estimate": need, "prompt": u.get("prompt_tokens"),
                 "cached": (u.get("prompt_tokens_details") or {}).get("cached_tokens"), "completion": u.get("completion_tokens")})
@@ -1144,7 +1174,7 @@ async def _review(p: Dict[str, Any], reviewer: str, turns: List[Dict[str, str]],
     body: Dict[str, Any] = {
         "model": reviewer, "temperature": 0.1, "max_tokens": 600 if voice else 1400, "response_format": {"type": "json_object"},
         "messages": [{"role": "system", "content": REVIEW_PROMPT.format(style=REVIEW_STYLE[voice])}, {"role": "user", "content": user}]}
-    if _wait_for(reviewer, _estimate(body)) > 1.0:
+    if _wait_for(reviewer, _estimate(body)) > 1.0 or _too_large(reviewer, body):
         # Not enough of this model's per-minute budget left: try the next reviewer rather than delay the answer.
         return {"status": "busy", "code": 0, "seconds": 0.0}
     extra = _reasoning(reviewer, "none" if reviewer.startswith("qwen/") else "low")
@@ -1154,6 +1184,8 @@ async def _review(p: Dict[str, Any], reviewer: str, turns: List[Dict[str, str]],
         # The model does not take the reasoning settings: ask again without them.
         r = await market.client().post(f"{p['base']}/chat/completions", json=body, headers=headers, timeout=timeout - (time.time() - started))
     _note_budget(reviewer, r)
+    if r.status_code == 200:
+        _learn_ratio(reviewer, body, (r.json().get("usage") or {}).get("prompt_tokens"))
     secs = round(time.time() - started, 1)
     if r.status_code == 429:
         _cool(reviewer, r)

@@ -143,8 +143,10 @@ Grades: 80 and above Excellent, 65 Good, 45 Developing, below that Needs work.
    ```
    free(t)  = min(limit, remaining + (limit − remaining) × (t − t_call) / refill_time)
    wait(n)  = (n − free(t)) / ((limit − remaining) / refill_time)     for a request of n tokens
-   n        ≈ characters of messages and tools / 3.6 + reply budget
+   n        ≈ 1.03 × characters of messages and tools / c + reply budget
    ```
+
+   `c`, the characters per token, is learned for each model from the prompt sizes the provider reports (about 4.2 for gpt-oss and 3.6 for Qwen to start). A model that refuses a request as too large for its input limit is not sent a larger one for 15 minutes.
 
    Each round goes to the first model, in order of preference, that can take it within 2 seconds; if none can, the agent waits for the one that frees up soonest (up to 20 seconds per request, 6 for voice, and never past the time limit). So the rounds of one answer are often shared, for example GPT-OSS 120B chooses the tools, Qwen 3.8 27B writes the answer and GPT-OSS 120B checks it. To keep requests small, parallel tool results share 6,000 characters per round, older results are shortened when a request would not fit in one model's budget, gpt-oss and Qwen 3.8 run with low reasoning effort, and the project description is added only when the user asks about the project.
 7. **Reliability.** On a refusal the agent waits as long as the provider asks (up to 8 seconds) and retries, then tries the other models. If no model is available, a deterministic fallback answers from the same live tools (calculators, IPOs, scenarios, stock ideas, technical screens, stock lookups, news, reference). It first rewrites a short follow-up into a standalone request: the subject of the previous question is found as the longest run of words that are not question or finance filler words, then "and TCS?" after "How is Reliance doing?" becomes "How is TCS doing?" and "any news on it?" becomes "any news on Reliance?".
